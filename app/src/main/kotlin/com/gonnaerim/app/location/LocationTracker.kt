@@ -53,6 +53,12 @@ class LocationTracker(private val context: Context, private val onFix: (Location
     private val platformListener = LocationListener { onFix(it.toFix()) }
 
     @SuppressLint("MissingPermission")
+    /** 같은 간격이어도 요청을 새로 건다(포그라운드 복귀 후 위치 접근 회복용). */
+    fun restart() {
+        val interval = currentIntervalMs.takeIf { it > 0 } ?: return
+        stop(); start(interval)
+    }
+
     fun start(intervalMs: Long) {
         if (!context.hasLocationPermission() || intervalMs == currentIntervalMs) return
         stop()

@@ -91,7 +91,10 @@ fun GonnaerimTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable (
     val extra = if (dark) Extra(Color(0xFFA9ADB6), Color(0xFF2E323A), Color(0xFF1A1D23), Color(0xFF4CC28F), Color(0xFFF0B43C))
     else Extra(Color(0xFF6B6F78), Color(0xFFE3DFD6), Color.White, Brand.Ok, Brand.Estimate)
     CompositionLocalProvider(LocalExtra provides extra) {
-        MaterialTheme(colorScheme = scheme, typography = Type, shapes = AppShapes, content = content)
+        MaterialTheme(colorScheme = scheme, typography = Type, shapes = AppShapes) {
+            // 루트에 Surface가 없으므로 기본 글자색을 직접 지정(없으면 다크 모드에서 검정 글자)
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onBackground, content = content)
+        }
     }
 }
 

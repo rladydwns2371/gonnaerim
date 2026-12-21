@@ -71,8 +71,10 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         val prevPoint = if (s.lastFixLat != null && s.lastFixLon != null) GeoPoint(s.lastFixLat, s.lastFixLon) else null
         var observedSpeed: Double? = null
         if (prevPoint != null && s.lastGoodFixMs != null) {
-            val dt = (fix.timeMs - s.lastGoodFixMs) / 1000.0
-            if (dt <= 0) return false
+            if (fix.timeMs <= s.lastGoodFixMs) return false
+            // 같은 좌표가 반복 보고되는 동안(지하 등)에는 시계를 리셋하지 않는다: 마지막으로 실제 이동한 시각 기준.
+            val since = minOf(s.lastGoodFixMs, s.lastAdvanceMs ?: s.lastGoodFixMs)
+            val dt = (fix.timeMs - since) / 1000.0
             val d = distanceMeters(prevPoint, fix.point)
             observedSpeed = d / dt
             // 위치 튐: 오차 범위를 넘어선 비현실적 속도

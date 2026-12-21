@@ -150,6 +150,17 @@ object TripNotifications {
             .setContentIntent(openApp(context))
             .build()
 
+    fun locationPaused(context: Context): Notification =
+        NotificationCompat.Builder(context, NotificationChannels.ALERT)
+            .setSmallIcon(R.drawable.ic_stat_gonnaerim)
+            .setContentTitle("앱을 한 번 열어 주세요")
+            .setContentText("휴대폰이 앱을 다시 시작해서 위치를 못 받고 있어요. 그동안은 시간으로 추정해요.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("휴대폰이 앱을 다시 시작해서 위치를 못 받고 있어요. 앱을 열면 바로 이어져요. 그동안은 시간으로 추정해 알려드려요."))
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(openApp(context))
+            .build()
+
     fun cancelAll(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.cancel(PROGRESS_ID); nm.cancel(ALERT_ID)

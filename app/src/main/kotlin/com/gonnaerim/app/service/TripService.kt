@@ -43,6 +43,11 @@ class TripService : LifecycleService() {
     private var tickJob: Job? = null
     private var lastNotificationKey = ""
     private var lastSavedMs = 0L
+    /** 시스템이 백그라운드에서 재시작한 경우: Android는 이때 '앱 사용 중' 위치를 주지 않는다. */
+    private var restoredWithoutUi = false
+    private var serviceStartMs = 0L
+    private var lastRawFixMs = 0L
+    private var pausedNotified = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -55,7 +60,17 @@ class TripService : LifecycleService() {
                 return if (engine == null) stopIfIdle() else START_STICKY
             }
         }
+        if (intent?.action == ACTION_REFRESH && engine != null) {
+            // 앱 화면이 열린 지금 다시 foreground로 올려 위치 접근을 되살린다
+            runCatching { promote(TripNotifications.progress(this, trip!!.plan, engine!!.progressAt(System.currentTimeMillis()), System.currentTimeMillis())) }
+            tracker.restart()
+            restoredWithoutUi = false
+            clearPaused()
+            return START_STICKY
+        }
         if (engine != null) return START_STICKY // 이미 실행 중
+        restoredWithoutUi = intent == null
+        serviceStartMs = System.currentTimeMillis()
 
         val saved = app.activeTrips.load() ?: return stopIfIdle()
         if (!hasLocationPermission()) {
@@ -67,10 +82,7 @@ class TripService : LifecycleService() {
         val now = System.currentTimeMillis()
         val first = TripNotifications.progress(this, saved.plan, engine!!.progressAt(now), now)
         try {
-            ServiceCompat.startForeground(
-                this, TripNotifications.PROGRESS_ID, first,
-                if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
-            )
+            promote(first)
         } catch (e: Exception) {
             // Android 12+ 백그라운드 시작 제한, 14+ 권한 조건 등
             Log.w(TAG, "startForeground failed", e)
@@ -91,7 +103,19 @@ class TripService : LifecycleService() {
         return START_STICKY
     }
 
+    private fun promote(n: android.app.Notification) = ServiceCompat.startForeground(
+        this, TripNotifications.PROGRESS_ID, n,
+        if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0,
+    )
+
+    private fun clearPaused() {
+        if (pausedNotified) getSystemService(NotificationManager::class.java).cancel(TripNotifications.ERROR_ID)
+        pausedNotified = false
+    }
+
     private fun onFix(fix: LocationFix) {
+        lastRawFixMs = System.currentTimeMillis()
+        if (restoredWithoutUi) { restoredWithoutUi = false; clearPaused() }
         val e = engine ?: return
         if (e.onFix(fix)) tick()
     }
@@ -119,6 +143,12 @@ class TripService : LifecycleService() {
         TripStatusHolder.publish(TripStatus(t.plan, p, t.fired, t.arrivedAtMs, now))
         updateNotification(t.plan, p, now, force)
         tracker.start(if (p.remainingSeconds < NEAR_SECONDS || p.remainingMeters < NEAR_METERS) NEAR_INTERVAL_MS else FAR_INTERVAL_MS)
+
+        if (restoredWithoutUi && !pausedNotified && lastRawFixMs == 0L && now - serviceStartMs > PAUSED_NOTICE_MS && !p.arrived) {
+            pausedNotified = true
+            getSystemService(NotificationManager::class.java)
+                .notify(TripNotifications.ERROR_ID, TripNotifications.locationPaused(this))
+        }
 
         val arrivedAt = t.arrivedAtMs
         when {
@@ -175,6 +205,8 @@ class TripService : LifecycleService() {
         const val ACTION_STOP = "com.gonnaerim.app.STOP"
         const val ACTION_SILENCE = "com.gonnaerim.app.SILENCE"
         const val ACTION_ANCHOR = "com.gonnaerim.app.ANCHOR"
+        const val ACTION_REFRESH = "com.gonnaerim.app.REFRESH"
+        const val PAUSED_NOTICE_MS = 45_000L
         const val EXTRA_INDEX = "index"
 
         const val TICK_MS = 5_000L
@@ -194,6 +226,15 @@ class TripService : LifecycleService() {
             app.activeTrips.save(trip)
             TripStatusHolder.publish(TripStatusHolder.snapshot(trip, now))
             ContextCompat.startForegroundService(context, Intent(context, TripService::class.java))
+        }
+
+        /** 앱 화면이 보일 때 호출: 진행 중 이동이 있으면 서비스를 foreground에서 다시 올린다(시스템 재시작 후 위치 복구). */
+        fun refreshIfActive(context: Context) {
+            val app = context.applicationContext as GonnaerimApp
+            if (app.activeTrips.load() == null) return
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, TripService::class.java).setAction(ACTION_REFRESH))
+            }.onFailure { Log.w(TAG, "refresh failed", it) }
         }
 
         fun send(context: Context, action: String, index: Int? = null) {

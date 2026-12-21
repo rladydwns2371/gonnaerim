@@ -22,6 +22,12 @@ class MainActivity : ComponentActivity() {
         handleDebugIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        // 시스템이 백그라운드에서 서비스를 재시작했다면 위치 접근이 없다 → 화면이 보이는 지금 다시 올린다
+        com.gonnaerim.app.service.TripService.refreshIfActive(this)
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         handleDebugIntent(intent)

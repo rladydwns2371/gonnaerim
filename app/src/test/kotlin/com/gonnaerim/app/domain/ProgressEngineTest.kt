@@ -111,6 +111,17 @@ class StuckFixTest {
         assertTrue(p.alongMeters > 1000.0)
     }
 
+    @Test fun `fix far ahead after stale repeated fixes is accepted`() {
+        val e = ProgressEngine(plan, EngineState(startMs = t0))
+        e.onFix(LocationFix(TestFixtures.pointNorth(0.0), 20f, t0 + 10_000))
+        e.onFix(LocationFix(TestFixtures.pointNorth(0.3), 20f, t0 + 40_000))
+        // 터널: 같은 좌표가 120초 동안 반복
+        for (i in 1..12) e.onFix(LocationFix(TestFixtures.pointNorth(0.3), 20f, t0 + 40_000 + i * 10_000L))
+        // 신호 복귀: 10초 뒤 2km 앞(직전 반복 좌표 기준으론 200m/s지만, 마지막 실제 이동 기준으론 ~15m/s)
+        assertTrue(e.onFix(LocationFix(TestFixtures.pointNorth(2.3), 20f, t0 + 170_000)))
+        assertEquals(Confidence.GPS, e.progressAt(t0 + 171_000).confidence)
+    }
+
     @Test fun `standing still before departure does not estimate`() {
         val e = ProgressEngine(plan, EngineState(startMs = t0))
         for (i in 1..40) e.onFix(LocationFix(TestFixtures.pointNorth(0.0), 20f, t0 + i * 10_000L))

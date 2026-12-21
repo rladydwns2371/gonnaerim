@@ -63,7 +63,7 @@ fun TripScreen(status: TripStatus, lineColorOf: (String?) -> Color, onStop: () -
     var anchorCandidate by remember { mutableStateOf<Int?>(null) }
     val brand = MaterialTheme.colorScheme.primary
 
-    val (segments, markers) = remember(plan) {
+    val (segments, markers) = remember(plan, lineColorOf) { // 노선 데이터가 늦게 로드돼도 색 반영
         val total = plan.totalMeters.coerceAtLeast(1.0)
         if (plan.mode == TripMode.POINT) listOf(1f to brand) to emptyList<Float>()
         else {
@@ -110,12 +110,12 @@ fun TripScreen(status: TripStatus, lineColorOf: (String?) -> Color, onStop: () -
                 }
             }
             Spacer(Modifier.height(12.dp))
-            RouteProgressBar(p.fraction.toFloat(), segments, markers)
+            RouteProgressBar(if (arrived) 1f else p.fraction.toFloat(), segments, markers)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!arrived) ConfidencePill(p.confidence, p.awaitingFirstFix)
                 Spacer(Modifier.weight(1f))
-                Text("${(p.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
+                Text("${if (arrived) 100 else (p.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
             }
             Spacer(Modifier.height(10.dp))
             if (!arrived) {
