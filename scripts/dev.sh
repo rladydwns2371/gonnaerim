@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# 곧내림 개발 명령 모음 (Windows Git Bash 기준)
+# 프로젝트 경로에 한글이 있어 AGP가 빌드를 거부하므로 G: 가상 드라이브(subst)로 빌드한다. (docs/FEEDBACK.md F-001)
+#   scripts/dev.sh test | build | release | install | run [검색어] | tap "텍스트" | shot 이름 | sim "역1,역2,..." [m/s] [초] [끊김시작:끊김끝] | emu
+set -euo pipefail
+export MSYS_NO_PATHCONV=1
+PROJ_WIN="$(cd "$(dirname "$0")/.." && pwd -W)"
+export JAVA_HOME="${JAVA_HOME:-C:/Users/USER/AppData/Local/Programs/jdk-17.0.20.101}"
+SDK="${ANDROID_SDK_ROOT:-C:/Users/USER/Android/Sdk}"
+ADB="$SDK/platform-tools/adb.exe"
+DRIVE="G:"
+
+ensure_drive() {
+  if ! cmd.exe /c subst | grep -q "^$DRIVE"; then cmd.exe /c "subst $DRIVE \"${PROJ_WIN//\//\\}\""; fi
+}
+gradle() { ensure_drive; (cd /g/ && env -u MSYS_NO_PATHCONV ./gradlew -q "$@"); }
+
+case "${1:-help}" in
+  test)    gradle :app:testDebugUnitTest && echo "unit tests OK" ;;
+  build)   gradle :app:assembleDebug && echo "APK: app/build/outputs/apk/debug/app-debug.apk" ;;
+  release) gradle :app:bundleRelease && echo "AAB: app/build/outputs/bundle/release/app-release.aab" ;;
+  install) "$ADB" install -r "$PROJ_WIN/app/build/outputs/apk/debug/app-debug.apk" ;;
+  run)     if [ -n "${2:-}" ]; then "$ADB" shell am start -n com.gonnaerim.app/.MainActivity -e q "$2"; else "$ADB" shell am start -n com.gonnaerim.app/.MainActivity; fi ;;
+  tap)     c=$("$ADB" shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; "$ADB" shell cat /sdcard/u.xml | python -I -X utf8 "$PROJ_WIN/scripts/emu/ui_find.py" "$2" ${3:-})
+           [ -n "$c" ] && "$ADB" shell input tap $c && echo "tapped $2" || { echo "NOT FOUND: $2"; exit 1; } ;;
+  shot)    mkdir -p "$PROJ_WIN/docs/screenshots"; "$ADB" exec-out screencap -p > "$PROJ_WIN/docs/screenshots/$2.png"; echo "docs/screenshots/$2.png" ;;
+  sim)     python -I -X utf8 "$PROJ_WIN/scripts/emu/sim_route.py" "$PROJ_WIN/app/src/main/assets/subway.json" "$2" "${3:-40}" "${4:-3}" ${5:-} ;;
+  emu)     ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-C:/Users/USER/Android/avd}" "$SDK/emulator/emulator.exe" -avd "${2:-pixel36}" -no-snapshot-save -no-audio -gpu swiftshader_indirect -no-boot-anim & ;;
+  *)       sed -n '2,6p' "$0" ;;
+esac
