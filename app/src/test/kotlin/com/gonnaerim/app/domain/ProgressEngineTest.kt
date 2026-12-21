@@ -93,3 +93,36 @@ class ProgressEngineTest {
         assertTrue(e.progressAt(t0 + 200_000).arrived)
     }
 }
+
+class StuckFixTest {
+    private val net = TestFixtures.network
+    private val plan = net.toTripPlan(net.route("a1", "a4")!!)
+    private val t0 = 2_000_000L
+
+    @Test fun `repeated identical fixes after moving switch to estimate`() {
+        val e = ProgressEngine(plan, EngineState(startMs = t0))
+        // 출발 후 움직임 확인
+        e.onFix(LocationFix(TestFixtures.pointNorth(0.0), 20f, t0 + 10_000))
+        e.onFix(LocationFix(TestFixtures.pointNorth(0.5), 20f, t0 + 60_000))
+        // 지하: 같은 좌표만 계속 보고됨
+        for (i in 1..30) e.onFix(LocationFix(TestFixtures.pointNorth(0.5), 20f, t0 + 60_000 + i * 10_000L))
+        val p = e.progressAt(t0 + 360_000)
+        assertEquals(Confidence.ESTIMATED, p.confidence)
+        assertTrue(p.alongMeters > 1000.0)
+    }
+
+    @Test fun `standing still before departure does not estimate`() {
+        val e = ProgressEngine(plan, EngineState(startMs = t0))
+        for (i in 1..40) e.onFix(LocationFix(TestFixtures.pointNorth(0.0), 20f, t0 + i * 10_000L))
+        val p = e.progressAt(t0 + 401_000)
+        assertEquals(Confidence.GPS, p.confidence)
+        assertEquals(0, p.passedIndex)
+    }
+
+    @Test fun `first fix clears awaiting flag`() {
+        val e = ProgressEngine(plan, EngineState(startMs = t0))
+        assertTrue(e.progressAt(t0 + 1_000).awaitingFirstFix)
+        e.onFix(LocationFix(TestFixtures.pointNorth(0.0), 20f, t0 + 2_000))
+        assertFalse(e.progressAt(t0 + 3_000).awaitingFirstFix)
+    }
+}

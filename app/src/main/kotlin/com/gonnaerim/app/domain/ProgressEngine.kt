@@ -30,6 +30,8 @@ data class TripProgress(
     val confidence: Confidence,
     val lastFixAgeMs: Long?,
     val arrived: Boolean,
+    /** 이동 시작 직후 아직 위치를 한 번도 받지 못한 상태(표시용) */
+    val awaitingFirstFix: Boolean = false,
 )
 
 /** 프로세스가 재시작돼도 이어갈 수 있도록 직렬화 가능한 엔진 상태. */
@@ -44,6 +46,9 @@ data class EngineState(
     val lastFixLon: Double? = null,
     val lastAccuracyM: Float? = null,
     val speedEmaMps: Double? = null,
+    /** 실측 위치가 마지막으로 '앞으로 나아간' 지점과 시각. 같은 자리만 반복 보고될 때(지하 등) 추정 전환에 쓴다. */
+    val lastAdvanceAlong: Double? = null,
+    val lastAdvanceMs: Long? = null,
 )
 
 /**
@@ -88,7 +93,11 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             s.speedEmaMps == null -> speed
             else -> s.speedEmaMps * 0.7 + speed * 0.3
         }
+        val baseline = s.lastAdvanceAlong
+        val advanced = baseline != null && along - baseline >= ADVANCE_M
         state = s.copy(
+            lastAdvanceAlong = if (baseline == null || advanced) along else baseline,
+            lastAdvanceMs = if (advanced) fix.timeMs else s.lastAdvanceMs,
             anchorAlong = along,
             anchorTimeMs = fix.timeMs,
             anchorFromFix = true,
@@ -112,7 +121,9 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         val fixAge = s.lastGoodFixMs?.let { nowMs - it }
         val fresh = fixAge != null && fixAge <= FRESH_FIX_MS
         val total = plan.totalMeters
+        val stuckAlong = stuckEstimate(nowMs)
         val (along, confidence) = when {
+            fresh && stuckAlong != null && stuckAlong > s.anchorAlong -> stuckAlong to Confidence.ESTIMATED
             fresh -> s.anchorAlong to Confidence.GPS
             isSubway -> {
                 val t0 = timeAtAlong(s.anchorAlong)
@@ -141,6 +152,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             confidence = confidence,
             lastFixAgeMs = fixAge,
             arrived = remaining <= arrivalRadius,
+            awaitingFirstFix = s.lastGoodFixMs == null && nowMs - s.startMs < FRESH_FIX_MS,
         )
     }
 
@@ -148,6 +160,19 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
     fun secondsUntil(index: Int, progress: TripProgress): Double =
         if (isSubway) plan.stops[index].cumSeconds - timeAtAlong(progress.alongMeters)
         else progress.remainingSeconds
+
+    /**
+     * 지하철에서 위치가 계속 들어오지만 한동안 앞으로 나아가지 않는 경우(같은 좌표 반복, 지하 네트워크 위치 등).
+     * 이미 움직이는 것을 본 적이 있을 때만, 마지막으로 나아간 지점부터 예상 시간으로 추정한다. 늦은 알림 방지 목적.
+     */
+    private fun stuckEstimate(nowMs: Long): Double? {
+        if (!isSubway) return null
+        val s = state
+        val advAlong = s.lastAdvanceAlong ?: return null
+        val advMs = s.lastAdvanceMs ?: return null
+        if (nowMs - advMs <= STUCK_MS) return null
+        return alongAtTime(timeAtAlong(advAlong) + (nowMs - advMs) / 1000.0)
+    }
 
     private fun pointAlong(p: GeoPoint): Double {
         val remaining = distanceMeters(p, plan.destination.point)
@@ -197,5 +222,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         const val AT_STOP_RADIUS_M = 150.0
         const val POINT_ARRIVAL_RADIUS_M = 150.0
         const val MIN_ETA_SPEED_MPS = 3.0
+        const val ADVANCE_M = 80.0
+        const val STUCK_MS = 90_000L
     }
 }
