@@ -16,3 +16,4 @@
 | D-010 | 2026-12-21 | 빌드는 subst G: 드라이브에서 | AGP가 비ASCII 경로 거부, junction은 실제 경로로 해석됨 | 폴더 이름 변경(사용자 폴더라 보류), android.overridePathCheck(빌드 실패 위험) |
 | D-011 | 2026-12-21 | 브랜드 마크를 "하차 벨 버튼(원+아래 꺾쇠)"으로 변경 | 초기 "아래 화살표+바닥선"이 상태 표시줄에서 다운로드 아이콘으로 오인됨 | — |
 | D-012 | 2026-12-21 | 의존성: play-services-location, datastore, serialization, lifecycle-service만 추가. Navigation/Hilt/Room 제외 | 화면 5개·단일 모듈 규모 | 템플릿의 Navigation3 |
+| D-013 | 2026-12-21 | allowBackup=false | 개인정보처리방침의 "기기에만 저장"과 일치. 즐겨찾기 복원은 P2(사용자 동의 후) | Auto Backup(Google 계정에 저장) |
