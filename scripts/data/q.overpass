@@ -1,5 +1,0 @@
-[out:json][timeout:240][bbox:33.0,124.5,38.7,131.0];
-rel["route"~"^(subway|light_rail|monorail|train)$"]->.r;
-.r out body;
-node(r.r);
-out body;
