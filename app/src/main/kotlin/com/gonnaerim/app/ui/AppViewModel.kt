@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gonnaerim.app.GonnaerimApp
+import com.gonnaerim.app.data.SavedLeg
 import com.gonnaerim.app.data.SavedTrip
 import com.gonnaerim.app.data.UserSettings
 import com.gonnaerim.app.domain.AlertSettings
@@ -66,6 +67,22 @@ sealed interface Draft {
     }
 }
 
+/** 갈아타고 이어 가는 구간. 지하철이면 역 경로, 아니면 좌표 목적지(버스·도보 등). */
+sealed interface ChainLeg {
+    val endName: String
+    val endPoint: GeoPoint
+
+    data class Rail(val from: Station, val to: Station, val route: SubwayRoute) : ChainLeg {
+        override val endName get() = to.name
+        override val endPoint get() = to.point
+    }
+
+    data class Free(val place: Place, val straightMeters: Double) : ChainLeg {
+        override val endName get() = place.name
+        override val endPoint get() = place.point
+    }
+}
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val g = app as GonnaerimApp
 
@@ -85,6 +102,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var placeJob: Job? = null
 
+    private val _chain = MutableStateFlow<List<ChainLeg>>(emptyList())
+    val chain: StateFlow<List<ChainLeg>> = _chain.asStateFlow()
+
+    /** "이어서 가기" 검색(홈 검색과 따로 둔다) */
+    private val _legSearch = MutableStateFlow(SearchState())
+    val legSearch: StateFlow<SearchState> = _legSearch.asStateFlow()
+    private var legPlaceJob: Job? = null
+
     init {
         viewModelScope.launch { _network.value = runCatching { g.network.await() }.getOrNull() }
     }
@@ -97,11 +122,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (q.trim().length >= 2) placeJob = viewModelScope.launch { delay(450); searchPlaces(q.trim()) }
     }
 
-    private suspend fun searchPlaces(q: String) {
-        if (!Geocoder.isPresent()) { _search.update { it.copy(placesError = "이 기기에서는 주소 검색을 쓸 수 없어요") }; return }
-        _search.update { it.copy(placesLoading = true) }
+    private suspend fun searchPlaces(q: String, target: MutableStateFlow<SearchState> = _search) {
+        if (!Geocoder.isPresent()) { target.update { it.copy(placesError = "이 기기에서는 주소 검색을 쓸 수 없어요") }; return }
+        target.update { it.copy(placesLoading = true) }
         val results = runCatching { geocode(q) }
-        _search.update {
+        target.update {
             if (it.query.trim() != q) it
             else it.copy(
                 placesLoading = false,
@@ -110,6 +135,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
     }
+
+    fun setLegQuery(q: String) {
+        val net = _network.value
+        _legSearch.update { it.copy(query = q, stations = net?.search(q, 20).orEmpty(), places = emptyList(), placesError = null) }
+        legPlaceJob?.cancel()
+        if (q.trim().length >= 2) legPlaceJob = viewModelScope.launch { delay(450); searchPlaces(q.trim(), _legSearch) }
+    }
+
+    fun clearLegSearch() { legPlaceJob?.cancel(); _legSearch.value = SearchState() }
 
     private suspend fun geocode(q: String): List<Place> = withContext(Dispatchers.IO) {
         val geocoder = Geocoder(getApplication(), Locale.KOREA)
@@ -134,6 +168,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 지하철 경로 ----
     fun chooseStationDestination(to: Station) {
+        _chain.value = emptyList()
         _draft.value = Draft.Subway(to = to, locating = true)
         locateOrigin()
     }
@@ -162,12 +197,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun swapStations() {
         val d = _draft.value as? Draft.Subway ?: return
         val from = d.from ?: return
+        _chain.value = emptyList()
         _draft.value = Draft.Subway(to = from, nearby = d.nearby)
         setOrigin(d.to)
     }
 
     // ---- 지점(버스 등) ----
     fun choosePlace(place: Place) {
+        _chain.value = emptyList()
         _draft.value = Draft.Point(place)
         viewModelScope.launch {
             val fix = LocationTracker.currentLocation(getApplication())
@@ -177,13 +214,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun clearDraft() { _draft.value = null }
+    fun clearDraft() { _draft.value = null; _chain.value = emptyList(); clearLegSearch() }
+
+    // ---- 이어서 가기(지하철 ↔ 버스·도보) ----
+    private data class LegEnd(val name: String, val point: GeoPoint, val station: Station?)
+
+    private fun chainEnd(): LegEnd? = when (val last = _chain.value.lastOrNull()) {
+        is ChainLeg.Rail -> LegEnd(last.to.name, last.to.point, last.to)
+        is ChainLeg.Free -> LegEnd(last.place.name, last.place.point, null)
+        null -> when (val d = _draft.value) {
+            is Draft.Subway -> LegEnd(d.to.name, d.to.point, d.to)
+            is Draft.Point -> LegEnd(d.place.name, d.place.point, null)
+            null -> null
+        }
+    }
+
+    /** 지하철로 이어 가기. 앞 구간이 장소면 그곳에서 가장 가까운 역에서 탄다. @return 실패 이유(성공이면 null) */
+    fun addLegStation(to: Station): String? {
+        val net = _network.value ?: return "노선 정보를 불러오는 중이에요"
+        val end = chainEnd() ?: return null
+        val board = end.station ?: net.nearest(end.point, 1).firstOrNull()?.takeIf { it.second <= NEAREST_STATION_MAX_M }?.first
+            ?: return "${end.name} 근처에 탈 역이 없어요"
+        if (board.id == to.id) return "${to.name}에서 바로 이어져요. 다른 곳을 골라 주세요"
+        val route = net.route(board.id, to.id) ?: return "${board.name}에서 ${to.name}까지 경로를 찾지 못했어요"
+        _chain.update { it + ChainLeg.Rail(board, to, route) }
+        return null
+    }
+
+    /** 버스·도보 등 좌표로 이어 가기. */
+    fun addLegPlace(place: Place): String? {
+        val end = chainEnd() ?: return null
+        val d = distanceMeters(end.point, place.point)
+        if (d < TripPlan.SAME_PLACE_M) return "${end.name} 바로 앞이에요. 다른 곳을 골라 주세요"
+        _chain.update { it + ChainLeg.Free(place, d) }
+        return null
+    }
+
+    fun removeLastLeg() = _chain.update { it.dropLast(1) }
 
     // ---- 시작/저장 ----
-    fun buildPlan(alerts: AlertSettings): TripPlan? = when (val d = _draft.value) {
-        is Draft.Subway -> d.route?.let { _network.value?.toTripPlan(it, alerts) }
-        is Draft.Point -> d.origin?.let { TripPlan.toPoint(d.place.name, it, d.place.point, alerts) }
-        null -> null
+    fun buildPlan(alerts: AlertSettings): TripPlan? {
+        val net = _network.value
+        val base = when (val d = _draft.value) {
+            is Draft.Subway -> d.route?.let { net?.toTripPlan(it, alerts) }
+            is Draft.Point -> d.origin?.let { TripPlan.toPoint(d.place.name, it, d.place.point, alerts) }
+            null -> null
+        } ?: return null
+        val chain = _chain.value
+        if (chain.isEmpty()) return base
+        val parts = mutableListOf(base)
+        var prev = base.destination.point
+        for (leg in chain) {
+            parts += when (leg) {
+                is ChainLeg.Rail -> net?.toTripPlan(leg.route, alerts) ?: return null
+                is ChainLeg.Free -> TripPlan.toPoint(leg.place.name, prev, leg.place.point, alerts)
+            }
+            prev = leg.endPoint
+        }
+        return TripPlan.join(parts, alerts)
     }
 
     fun startTrip(alerts: AlertSettings): Boolean {
@@ -192,17 +280,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         TripService.start(getApplication(), plan)
         viewModelScope.launch { g.prefs.addRecent(saved.copy(lastUsedMs = System.currentTimeMillis())) }
         _draft.value = null
-        clearSearch()
+        _chain.value = emptyList()
+        clearSearch(); clearLegSearch()
         return true
     }
 
-    fun draftAsSaved(label: String? = null): SavedTrip? = when (val d = _draft.value) {
-        is Draft.Subway -> d.from?.let {
-            SavedTrip(UUID.randomUUID().toString(), label ?: "${it.name} → ${d.to.name}", TripMode.SUBWAY, fromStationId = it.id, toStationId = d.to.id)
+    fun draftAsSaved(label: String? = null): SavedTrip? {
+        val chain = _chain.value
+        val tail = chain.joinToString("") { " → ${it.endName}" }
+        val next = chain.map { leg ->
+            when (leg) {
+                is ChainLeg.Rail -> SavedLeg(stationId = leg.to.id)
+                is ChainLeg.Free -> SavedLeg(name = leg.place.name, lat = leg.place.point.lat, lon = leg.place.point.lon)
+            }
         }
-        is Draft.Point -> SavedTrip(UUID.randomUUID().toString(), label ?: d.place.name, TripMode.POINT,
-            destName = d.place.name, destLat = d.place.point.lat, destLon = d.place.point.lon)
-        null -> null
+        return when (val d = _draft.value) {
+            is Draft.Subway -> d.from?.let {
+                SavedTrip(UUID.randomUUID().toString(), label ?: "${it.name} → ${d.to.name}$tail", TripMode.SUBWAY,
+                    fromStationId = it.id, toStationId = d.to.id, next = next)
+            }
+            is Draft.Point -> SavedTrip(UUID.randomUUID().toString(), label ?: "${d.place.name}$tail", TripMode.POINT,
+                destName = d.place.name, destLat = d.place.point.lat, destLon = d.place.point.lon, next = next)
+            null -> null
+        }
     }
 
     fun isFavorite(saved: SavedTrip?): Boolean = saved != null && favorites.value.any { it.routeKey == saved.routeKey }
@@ -217,10 +317,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             TripMode.SUBWAY -> {
                 val to = net?.stations?.get(s.toStationId) ?: return
                 val from = net.stations[s.fromStationId]
+                _chain.value = emptyList()
                 _draft.value = Draft.Subway(to = to)
                 if (from != null) setOrigin(from) else locateOrigin()
             }
-            TripMode.POINT -> choosePlace(Place(s.destName ?: "목적지", "", GeoPoint(s.destLat ?: return, s.destLon ?: return)))
+            TripMode.POINT, TripMode.MIXED -> choosePlace(Place(s.destName ?: "목적지", "", GeoPoint(s.destLat ?: return, s.destLon ?: return)))
+        }
+        for (leg in s.next) {
+            val st = leg.stationId?.let { net?.stations?.get(it) }
+            when {
+                st != null -> addLegStation(st)
+                leg.lat != null && leg.lon != null -> addLegPlace(Place(leg.name ?: "목적지", "", GeoPoint(leg.lat, leg.lon)))
+            }
         }
     }
 

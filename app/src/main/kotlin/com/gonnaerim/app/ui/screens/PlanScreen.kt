@@ -52,6 +52,7 @@ import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
 import com.gonnaerim.app.ui.Card
+import com.gonnaerim.app.ui.ChainLeg
 import com.gonnaerim.app.ui.Draft
 import com.gonnaerim.app.ui.KeyValue
 import com.gonnaerim.app.ui.LineBadge
@@ -69,6 +70,8 @@ fun PlanScreen(vm: AppViewModel, savedAlerts: AlertSettings, onBack: () -> Unit,
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     var alerts by remember { mutableStateOf(vm.draftAlerts ?: savedAlerts) }
     var pickOrigin by remember { mutableStateOf(false) }
+    var addLeg by remember { mutableStateOf(false) }
+    val chain by vm.chain.collectAsStateWithLifecycle()
     fun setAlerts(a: AlertSettings) { alerts = a; vm.draftAlerts = a; vm.updateAlerts(a) }
     val d = draft ?: return
     val saved = vm.draftAsSaved()
@@ -88,10 +91,15 @@ fun PlanScreen(vm: AppViewModel, savedAlerts: AlertSettings, onBack: () -> Unit,
                 is Draft.Subway -> SubwayPlan(d, network, onPickOrigin = { pickOrigin = true }, onSwap = vm::swapStations)
                 is Draft.Point -> PointPlan(d)
             }
-            SectionLabel(if (d is Draft.Subway) "몇 역 전에 알려드릴까요?" else "몇 분 전에 알려드릴까요?")
-            if (d is Draft.Subway) {
+            ChainSection(d, chain, network, onAdd = { addLeg = true }, onRemoveLast = vm::removeLastLeg)
+            val hasRail = d is Draft.Subway || chain.any { it is ChainLeg.Rail }
+            val hasFree = d is Draft.Point || chain.any { it is ChainLeg.Free }
+            if (hasRail) {
+                SectionLabel(if (hasFree) "지하철은 몇 역 전에 알려드릴까요?" else "몇 역 전에 알려드릴까요?")
                 Segmented(listOf(1, 2, 3), alerts.stopsBefore, { "${it}역 전" }, { setAlerts(alerts.copy(stopsBefore = it)) })
-            } else {
+            }
+            if (hasFree) {
+                SectionLabel(if (hasRail) "버스·도보는 몇 분 전에 알려드릴까요?" else "몇 분 전에 알려드릴까요?")
                 Segmented(listOf(2, 3, 5), alerts.minutesBefore, { "${it}분 전" }, { setAlerts(alerts.copy(minutesBefore = it)) })
             }
             Spacer(Modifier.height(8.dp))
@@ -104,6 +112,8 @@ fun PlanScreen(vm: AppViewModel, savedAlerts: AlertSettings, onBack: () -> Unit,
             PrimaryButton(if (ready) "출발 · 알림 켜기" else "준비 중…", onClick = onStart, enabled = ready)
         }
     }
+
+    if (addLeg) AddLegSheet(vm, network, onDone = { addLeg = false })
 
     if (pickOrigin && d is Draft.Subway) {
         OriginPicker(vm, network, d, onPick = { vm.setOrigin(it); pickOrigin = false }, onDismiss = { pickOrigin = false })
@@ -217,3 +227,95 @@ private fun OriginPicker(vm: AppViewModel, network: SubwayNetwork?, d: Draft.Sub
 }
 
 private fun Modifier.fillMaxHeightFraction() = this.heightIn(min = 420.dp)
+
+/** 갈아타고 이어 가는 구간 목록과 추가 버튼. */
+@Composable
+private fun ChainSection(d: Draft, chain: List<ChainLeg>, network: SubwayNetwork?, onAdd: () -> Unit, onRemoveLast: () -> Unit) {
+    SectionLabel("이어서 가기")
+    if (chain.isNotEmpty()) {
+        Card {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                chain.forEachIndexed { i, leg ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp), color = MaterialTheme.extra.hairline)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AppIcon(if (leg is ChainLeg.Rail) R.drawable.ic_subway else R.drawable.ic_bus, null, tint = MaterialTheme.extra.muted, size = 22.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text("${leg.endName}에서 내리기", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val sub = when (leg) {
+                                is ChainLeg.Rail -> "지하철 · ${leg.from.name}에서 타요 · ${leg.route.stationCount}역" +
+                                    if (leg.route.transferCount > 0) " · 환승 ${leg.route.transferCount}회" else ""
+                                is ChainLeg.Free -> "버스·도보 · 직선거리 ${TripFormat.distance(leg.straightMeters)}"
+                            }
+                            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (i == chain.lastIndex) IconButton(onClick = onRemoveLast) {
+                            AppIcon(R.drawable.ic_close, "이 구간 빼기", tint = MaterialTheme.extra.muted, size = 20.dp)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+    val from = chain.lastOrNull()?.endName ?: when (d) { is Draft.Subway -> d.to.name; is Draft.Point -> d.place.name }
+    Card(onClick = onAdd) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("${from}에서 갈아타고 더 가기", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("지하철역이나 버스로 갈 장소를 골라요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            }
+        }
+    }
+    if (chain.isNotEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        Tip("갈아타는 곳마다 알려드려요. 지하철은 역 기준, 버스·도보는 내릴 곳까지 남은 직선거리 기준이에요.")
+    }
+}
+
+/** 이어 갈 곳 검색: 역을 고르면 지하철, 장소를 고르면 버스·도보(좌표) 구간. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddLegSheet(vm: AppViewModel, network: SubwayNetwork?, onDone: () -> Unit) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val search by vm.legSearch.collectAsStateWithLifecycle()
+    var error by remember { mutableStateOf<String?>(null) }
+    fun close() { vm.clearLegSearch(); onDone() }
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = state, containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.padding(horizontal = 20.dp).fillMaxHeightFraction()) {
+            Text("어디서 내리세요?", style = MaterialTheme.typography.headlineSmall)
+            Text("역을 고르면 지하철, 장소를 고르면 버스·도보로 이어요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(search.query, vm::setLegQuery, Modifier.fillMaxWidth(), placeholder = { Text("역 이름, 장소, 주소") }, singleLine = true, shape = RoundedCornerShape(16.dp))
+            error?.let { Spacer(Modifier.height(8.dp)); Tip(it) }
+            LazyColumn {
+                if (search.stations.isNotEmpty()) item { SectionLabel("지하철역") }
+                items(search.stations, key = { "s" + it.id }) { st ->
+                    StationRow(st, network) { val e = vm.addLegStation(st); if (e == null) close() else error = e }
+                }
+                if (search.places.isNotEmpty() || search.placesLoading) item { SectionLabel("장소 · 버스·도보") }
+                if (search.placesLoading && search.places.isEmpty()) item {
+                    Text("찾는 중…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, modifier = Modifier.padding(vertical = 12.dp))
+                }
+                items(search.places, key = { "p" + it.address + it.point }) { pl ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .clickable(role = Role.Button) { val e = vm.addLegPlace(pl); if (e == null) close() else error = e }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(R.drawable.ic_bus, null, tint = MaterialTheme.extra.muted, size = 20.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(pl.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (pl.address.isNotBlank()) Text(pl.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                search.placesError?.let { item { Tip(it) } }
+            }
+        }
+    }
+}

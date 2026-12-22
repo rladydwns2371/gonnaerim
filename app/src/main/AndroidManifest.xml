@@ -38,6 +38,15 @@
             </intent-filter>
         </activity>
 
+        <!-- 알림 "지도" 버튼: 화면 없이 현재 위치를 휴대폰 지도 앱으로 넘긴다 -->
+        <activity
+            android:name=".MapLinkActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".service.TripService"
             android:exported="false"

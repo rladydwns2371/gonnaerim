@@ -21,6 +21,11 @@ object AlertPolicy {
     const val SUBWAY_SECONDS_PER_STOP = 120.0
     const val POINT_PREPARE_METERS = 800.0
     const val POINT_ARRIVE_METERS = 300.0
+    const val SHORT_LEG_MARGIN_METERS = 200.0
+
+    /** 같은 틱에 여러 알림이 나오면 하나만 울린다: '지금 내리세요'가 '곧 도착'보다, 뒤 지점이 앞 지점보다 우선. */
+    fun mostUrgent(events: List<AlertEvent>): AlertEvent =
+        events.maxBy { (if (it.type == AlertType.ARRIVE) 10_000 else 0) + it.stopIndex }
 
     fun evaluate(engine: ProgressEngine, progress: TripProgress, fired: Set<String>): List<AlertEvent> {
         val plan = engine.plan
@@ -49,30 +54,33 @@ object AlertPolicy {
         AlertType.PREPARE -> listOf(event.key)
     }
 
+    // 지점 k로 들어가는 구간의 종류(노선/좌표)에 따라 기준이 다르다.
     private fun shouldPrepare(engine: ProgressEngine, p: TripProgress, k: Int): Boolean {
         val plan = engine.plan
-        return when (plan.mode) {
-            TripMode.SUBWAY -> {
-                val stopsUntil = k - p.passedIndex
-                // 추정 상태에서는 역 판정이 늦을 수 있으므로 예상 시간 기준으로도 한 번 더 확인한다
-                val earlyByTime = p.confidence == Confidence.ESTIMATED &&
-                    engine.secondsUntil(k, p) <= plan.alerts.stopsBefore * SUBWAY_SECONDS_PER_STOP + ESTIMATE_EARLY_MARGIN_SECONDS
-                stopsUntil <= plan.alerts.stopsBefore || earlyByTime
-            }
-            TripMode.POINT -> p.confidence != Confidence.WAITING &&
-                (p.remainingSeconds <= plan.alerts.minutesBefore * 60.0 || p.remainingMeters <= POINT_PREPARE_METERS)
+        return if (plan.segmentIsFree(k - 1)) {
+            // 좌표 구간: 그 구간을 지나고 있을 때만(앞 구간에서 직선거리만 가까워 미리 울리는 것 방지).
+            // 갈아탄 직후 바로 '곧 도착'이 울리는 짧은 구간은 준비 알림 없이 도착 알림만 준다.
+            val legMeters = plan.stops[k].cumMeters - plan.stops[k - 1].cumMeters
+            val shortAfterChange = k - 1 > 0 && legMeters <= POINT_PREPARE_METERS + SHORT_LEG_MARGIN_METERS
+            !shortAfterChange && p.segment >= k - 1 && p.confidence != Confidence.WAITING &&
+                (engine.secondsUntil(k, p) <= plan.alerts.minutesBefore * 60.0 || plan.stops[k].cumMeters - p.alongMeters <= POINT_PREPARE_METERS)
+        } else {
+            val stopsUntil = k - p.passedIndex
+            // 추정 상태에서는 역 판정이 늦을 수 있으므로 예상 시간 기준으로도 한 번 더 확인한다
+            val earlyByTime = p.confidence == Confidence.ESTIMATED &&
+                engine.secondsUntil(k, p) <= plan.alerts.stopsBefore * SUBWAY_SECONDS_PER_STOP + ESTIMATE_EARLY_MARGIN_SECONDS
+            stopsUntil <= plan.alerts.stopsBefore || earlyByTime
         }
     }
 
     private fun shouldArrive(engine: ProgressEngine, p: TripProgress, k: Int): Boolean {
         val plan = engine.plan
-        return when (plan.mode) {
-            TripMode.SUBWAY -> {
-                val metersUntil = plan.stops[k].cumMeters - p.alongMeters
-                if (p.confidence == Confidence.ESTIMATED) engine.secondsUntil(k, p) <= SUBWAY_ARRIVE_SECONDS_ESTIMATED
-                else metersUntil <= SUBWAY_ARRIVE_METERS
-            }
-            TripMode.POINT -> p.confidence != Confidence.WAITING && p.remainingMeters <= POINT_ARRIVE_METERS
+        val metersUntil = plan.stops[k].cumMeters - p.alongMeters
+        return if (plan.segmentIsFree(k - 1)) {
+            p.segment >= k - 1 && p.confidence != Confidence.WAITING && metersUntil <= POINT_ARRIVE_METERS
+        } else {
+            if (p.confidence == Confidence.ESTIMATED) engine.secondsUntil(k, p) <= SUBWAY_ARRIVE_SECONDS_ESTIMATED
+            else metersUntil <= SUBWAY_ARRIVE_METERS
         }
     }
 }

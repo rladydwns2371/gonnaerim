@@ -2,6 +2,9 @@ package com.gonnaerim.app.service
 
 import com.gonnaerim.app.data.ActiveTrip
 import com.gonnaerim.app.data.ActiveTripStore
+import com.gonnaerim.app.domain.Confidence
+import com.gonnaerim.app.domain.EngineState
+import com.gonnaerim.app.domain.GeoPoint
 import com.gonnaerim.app.domain.ProgressEngine
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
@@ -15,7 +18,15 @@ data class TripStatus(
     val fired: Set<String>,
     val arrivedAtMs: Long?,
     val updatedAtMs: Long,
-)
+    /** 마지막으로 받은 실제 위치(없을 수 있음)와 오차 반경 */
+    val fix: GeoPoint? = null,
+    val fixAccuracyM: Float? = null,
+) {
+    /** 지금 위치로 보여줄 좌표. 위치 신호가 최근 것이면 실측, 아니면 경로 위 추정 지점. */
+    val currentPoint: GeoPoint
+        get() = if (fix != null && progress.confidence == Confidence.GPS) fix else plan.pointAtAlong(progress.alongMeters)
+    val currentIsEstimate: Boolean get() = !(fix != null && progress.confidence == Confidence.GPS)
+}
 
 /** 서비스 → 화면 단방향 상태 공유. 같은 프로세스 안에서만 쓰인다. */
 object TripStatusHolder {
@@ -32,6 +43,12 @@ object TripStatusHolder {
 
     fun snapshot(t: ActiveTrip, nowMs: Long): TripStatus {
         val p = ProgressEngine(t.plan, t.engine).progressAt(nowMs)
-        return TripStatus(t.plan, p, t.fired, t.arrivedAtMs, nowMs)
+        return of(t.plan, p, t.fired, t.arrivedAtMs, nowMs, t.engine)
     }
+
+    fun of(plan: TripPlan, p: TripProgress, fired: Set<String>, arrivedAtMs: Long?, nowMs: Long, e: EngineState) = TripStatus(
+        plan, p, fired, arrivedAtMs, nowMs,
+        fix = if (e.lastFixLat != null && e.lastFixLon != null) GeoPoint(e.lastFixLat, e.lastFixLon) else null,
+        fixAccuracyM = e.lastAccuracyM,
+    )
 }

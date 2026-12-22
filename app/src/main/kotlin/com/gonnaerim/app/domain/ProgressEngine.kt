@@ -32,6 +32,13 @@ data class TripProgress(
     val arrived: Boolean,
     /** 이동 시작 직후 아직 위치를 한 번도 받지 못한 상태(표시용) */
     val awaitingFirstFix: Boolean = false,
+    /** 지금 지나고 있는 구간 인덱스와 그 구간이 좌표 구간(버스·도보)인지 */
+    val segment: Int = 0,
+    val onFreeLeg: Boolean = false,
+    /** 다음에 내리거나 갈아탈 지점(환승·목적지)과 그곳까지 남은 거리·시간 */
+    val legTargetIndex: Int = 0,
+    val legTargetMeters: Double = remainingMeters,
+    val legTargetSeconds: Double = remainingSeconds,
 )
 
 /** 프로세스가 재시작돼도 이어갈 수 있도록 직렬화 가능한 엔진 상태. */
@@ -53,21 +60,24 @@ data class EngineState(
 
 /**
  * 위치 신호와 시간 경과로 이동 진행 상황을 계산한다. Android 의존성이 없어 단위 테스트가 가능하다.
+ * 판단은 지금 지나는 구간의 종류에 따라 달라진다.
  *
- * - 지하철: 위치 신호가 있으면 역 사이 선분에 투영하고, 끊기면 마지막 기준점에서 예상 소요 시간으로 추정한다.
- * - 지점(버스 등): 목적지까지 직선 거리 기준. 추정은 하지 않고 마지막 위치를 유지한다.
+ * - 노선 구간(지하철): 위치 신호가 있으면 역 사이 선분에 투영하고, 끊기면 마지막 기준점에서 예상 소요 시간으로 추정한다.
+ * - 좌표 구간(버스·도보 등): 구간 끝 지점까지 직선 거리 기준. 추정은 하지 않고 마지막 위치를 유지한다.
+ *   단, 다음이 지하철이고 마지막 위치가 역 근처였다면 지하로 들어갔다고 보고 시간 추정으로 넘어간다.
  */
 class ProgressEngine(val plan: TripPlan, initial: EngineState) {
     var state: EngineState = initial
         private set
 
-    private val isSubway = plan.mode == TripMode.SUBWAY
-    private val maxAccuracy = if (isSubway) SUBWAY_MAX_ACCURACY_M else POINT_MAX_ACCURACY_M
+    private val stops = plan.stops
 
     /** @return 위치가 반영되었으면 true, 필터링으로 버렸으면 false */
     fun onFix(fix: LocationFix): Boolean {
-        if (fix.accuracyM > maxAccuracy) return false
         val s = state
+        val seg = plan.segmentAt(s.anchorAlong)
+        val free = plan.segmentIsFree(seg)
+        if (fix.accuracyM > (if (free) POINT_MAX_ACCURACY_M else SUBWAY_MAX_ACCURACY_M)) return false
         val prevPoint = if (s.lastFixLat != null && s.lastFixLon != null) GeoPoint(s.lastFixLat, s.lastFixLon) else null
         var observedSpeed: Double? = null
         if (prevPoint != null && s.lastGoodFixMs != null) {
@@ -81,16 +91,22 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             if (d > fix.accuracyM + (s.lastAccuracyM ?: 0f) && observedSpeed > MAX_PLAUSIBLE_SPEED_MPS) return false
         }
 
-        val candidate = if (isSubway) projectAlong(fix.point) ?: return false else pointAlong(fix.point)
-        val along = when {
-            !isSubway -> candidate
-            // 직전 기준점이 실측이면 소폭 역행은 오차로 보고 무시
-            s.anchorFromFix && candidate < s.anchorAlong -> if (s.anchorAlong - candidate > BACKTRACK_TOLERANCE_M) return false else s.anchorAlong
-            // 직전이 추정이면 실측으로 교정(뒤로 가도 허용)
-            else -> candidate
+        val along = if (free) freeAlong(seg, fix.point) else {
+            val candidate = projectAlong(fix.point, seg) ?: return false
+            val a = when {
+                // 직전 기준점이 실측이면 소폭 역행은 오차로 보고 무시
+                s.anchorFromFix && candidate < s.anchorAlong ->
+                    if (s.anchorAlong - candidate > BACKTRACK_TOLERANCE_M) return false else s.anchorAlong
+                // 직전이 추정이면 실측으로 교정(뒤로 가도 허용)
+                else -> candidate
+            }
+            handoffFromRail(seg, a)
         }
         val speed = (fix.speedMps?.toDouble()?.takeIf { it > 0 } ?: observedSpeed)
+        // 이동 수단이 바뀌면(지하철→버스 등) 이전 속도는 버린다
+        val modeChanged = plan.segmentIsFree(plan.segmentAt(along)) != free
         val ema = when {
+            modeChanged -> null
             speed == null -> s.speedEmaMps
             s.speedEmaMps == null -> speed
             else -> s.speedEmaMps * 0.7 + speed * 0.3
@@ -114,8 +130,8 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
 
     /** 사용자가 "지금 여기"라고 알려준 지점으로 기준점을 옮긴다. */
     fun anchorAtStop(index: Int, nowMs: Long) {
-        val i = index.coerceIn(0, plan.stops.lastIndex)
-        state = state.copy(anchorAlong = plan.stops[i].cumMeters, anchorTimeMs = nowMs, anchorFromFix = false)
+        val i = index.coerceIn(0, stops.lastIndex)
+        state = state.copy(anchorAlong = stops[i].cumMeters, anchorTimeMs = nowMs, anchorFromFix = false)
     }
 
     fun progressAt(nowMs: Long): TripProgress {
@@ -123,70 +139,105 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         val fixAge = s.lastGoodFixMs?.let { nowMs - it }
         val fresh = fixAge != null && fixAge <= FRESH_FIX_MS
         val total = plan.totalMeters
-        val stuckAlong = stuckEstimate(nowMs)
+        val anchorSeg = plan.segmentAt(s.anchorAlong)
+        val anchorFree = plan.segmentIsFree(anchorSeg)
+        val stuckAlong = if (anchorFree) null else stuckEstimate(nowMs, anchorSeg)
         val (along, confidence) = when {
             fresh && stuckAlong != null && stuckAlong > s.anchorAlong -> stuckAlong to Confidence.ESTIMATED
             fresh -> s.anchorAlong to Confidence.GPS
-            isSubway -> {
-                val t0 = timeAtAlong(s.anchorAlong)
-                val t = t0 + (nowMs - s.anchorTimeMs) / 1000.0
-                alongAtTime(t) to Confidence.ESTIMATED
-            }
-            s.lastGoodFixMs == null -> 0.0 to Confidence.WAITING
-            else -> s.anchorAlong to Confidence.GPS
+            !anchorFree -> estimate(s.anchorAlong, s.anchorTimeMs, nowMs, anchorSeg) to Confidence.ESTIMATED
+            s.lastGoodFixMs == null -> s.anchorAlong to Confidence.WAITING
+            else -> undergroundHandoff(anchorSeg, nowMs)?.let { it to Confidence.ESTIMATED } ?: (s.anchorAlong to Confidence.GPS)
         }
         val clamped = along.coerceIn(0.0, total)
         val remaining = total - clamped
-        val remainingSeconds = if (isSubway) {
-            max(0.0, plan.totalSeconds - timeAtAlong(clamped))
-        } else {
-            remaining / max(s.speedEmaMps ?: TripPlan.POINT_MODE_DEFAULT_SPEED_MPS, MIN_ETA_SPEED_MPS)
-        }
-        val passed = plan.stops.indexOfLast { it.cumMeters <= clamped + AT_STOP_RADIUS_M }.coerceAtLeast(0)
-        val arrivalRadius = if (isSubway) AT_STOP_RADIUS_M else POINT_ARRIVAL_RADIUS_M
+        val seg = plan.segmentAt(clamped)
+        val passed = stops.indexOfLast { it.cumMeters <= clamped + AT_STOP_RADIUS_M }.coerceAtLeast(0)
+        val arrivalRadius = if (plan.segmentIsFree(stops.lastIndex - 1)) POINT_ARRIVAL_RADIUS_M else AT_STOP_RADIUS_M
+        val target = plan.alertStopIndices.firstOrNull { it > seg } ?: stops.lastIndex
         return TripProgress(
             alongMeters = clamped,
             fraction = if (total <= 0) 1.0 else clamped / total,
             remainingMeters = remaining,
-            remainingSeconds = remainingSeconds,
+            remainingSeconds = max(0.0, secondsToStop(stops.lastIndex, clamped)),
             passedIndex = passed,
-            stopsRemaining = plan.stops.lastIndex - passed,
+            stopsRemaining = stops.lastIndex - passed,
             confidence = confidence,
             lastFixAgeMs = fixAge,
             arrived = remaining <= arrivalRadius,
             awaitingFirstFix = s.lastGoodFixMs == null && nowMs - s.startMs < FRESH_FIX_MS,
+            segment = seg,
+            onFreeLeg = plan.segmentIsFree(seg),
+            legTargetIndex = target,
+            legTargetMeters = max(0.0, stops[target].cumMeters - clamped),
+            legTargetSeconds = max(0.0, secondsToStop(target, clamped)),
         )
     }
 
     /** 경로상 지점 i까지 남은 예상 시간(초). */
-    fun secondsUntil(index: Int, progress: TripProgress): Double =
-        if (isSubway) plan.stops[index].cumSeconds - timeAtAlong(progress.alongMeters)
-        else progress.remainingSeconds
+    fun secondsUntil(index: Int, progress: TripProgress): Double = secondsToStop(index, progress.alongMeters)
+
+    private fun secondsToStop(index: Int, along: Double): Double {
+        val seg = plan.segmentAt(along)
+        if (index <= seg) return stops[index].cumSeconds - timeAtAlong(along)
+        val next = seg + 1
+        val inSegment = if (plan.segmentIsFree(seg)) (stops[next].cumMeters - along) / freeSpeed()
+        else max(0.0, stops[next].cumSeconds - timeAtAlong(along))
+        return inSegment + (stops[index].cumSeconds - stops[next].cumSeconds)
+    }
+
+    private fun freeSpeed() = max(state.speedEmaMps ?: TripPlan.POINT_MODE_DEFAULT_SPEED_MPS, MIN_ETA_SPEED_MPS)
+
+    /** 노선 구간에서 예상 소요 시간으로 앞으로 민다. 이어진 노선의 끝(갈아타는 곳)을 넘지 않는다. */
+    private fun estimate(fromAlong: Double, fromMs: Long, nowMs: Long, seg: Int): Double {
+        val t = timeAtAlong(fromAlong) + (nowMs - fromMs) / 1000.0
+        return minOf(alongAtTime(t), stops[plan.railRun(seg).last + 1].cumMeters)
+    }
 
     /**
      * 지하철에서 위치가 계속 들어오지만 한동안 앞으로 나아가지 않는 경우(같은 좌표 반복, 지하 네트워크 위치 등).
      * 이미 움직이는 것을 본 적이 있을 때만, 마지막으로 나아간 지점부터 예상 시간으로 추정한다. 늦은 알림 방지 목적.
      */
-    private fun stuckEstimate(nowMs: Long): Double? {
-        if (!isSubway) return null
+    private fun stuckEstimate(nowMs: Long, seg: Int): Double? {
         val s = state
         val advAlong = s.lastAdvanceAlong ?: return null
         val advMs = s.lastAdvanceMs ?: return null
         if (nowMs - advMs <= STUCK_MS) return null
-        return alongAtTime(timeAtAlong(advAlong) + (nowMs - advMs) / 1000.0)
+        return estimate(advAlong, advMs, nowMs, seg)
     }
 
-    private fun pointAlong(p: GeoPoint): Double {
-        val remaining = distanceMeters(p, plan.destination.point)
-        return (plan.totalMeters - remaining).coerceIn(0.0, plan.totalMeters)
+    /** 좌표 구간 끝이 지하철역이고 마지막 위치가 그 근처였다면, 지하로 들어가 위치가 끊긴 것으로 보고 시간으로 추정한다. */
+    private fun undergroundHandoff(seg: Int, nowMs: Long): Double? {
+        val s = state
+        val next = seg + 1
+        if (next >= stops.lastIndex || plan.segmentIsFree(next)) return null
+        val lat = s.lastFixLat ?: return null
+        val lon = s.lastFixLon ?: return null
+        val lastMs = s.lastGoodFixMs ?: return null
+        if (distanceMeters(GeoPoint(lat, lon), stops[next].point) > UNDERGROUND_HANDOFF_M) return null
+        return estimate(stops[next].cumMeters, lastMs, nowMs, next)
     }
 
-    /** 현재 기준점 근처 구간부터 앞쪽 구간에만 투영한다(반대 방향 오인 방지). */
-    private fun projectAlong(p: GeoPoint): Double? {
-        val stops = plan.stops
-        val startSeg = (stops.indexOfLast { it.cumMeters <= state.anchorAlong } - 1).coerceAtLeast(0)
+    /** 좌표 구간: 구간 끝까지 남은 직선 거리로 진행을 잡는다. 끝 지점 가까이 오면 다음 구간으로 넘긴다. */
+    private fun freeAlong(seg: Int, p: GeoPoint): Double {
+        val a = stops[seg]; val b = stops[seg + 1]
+        val len = b.cumMeters - a.cumMeters
+        val d = distanceMeters(p, b.point)
+        if (seg + 1 < stops.lastIndex && d <= LEG_HANDOFF_M) return b.cumMeters
+        return a.cumMeters + (len - d).coerceIn(0.0, len)
+    }
+
+    /** 노선 구간 끝(다음이 좌표 구간)에 거의 왔으면 다음 구간으로 넘긴다. 역 출구로 나가며 선로에서 멀어져도 이어가기 위함. */
+    private fun handoffFromRail(seg: Int, along: Double): Double {
+        val end = plan.railRun(seg).last + 1
+        return if (end < stops.lastIndex && stops[end].cumMeters - along <= AT_STOP_RADIUS_M) stops[end].cumMeters else along
+    }
+
+    /** 현재 기준점 근처 구간부터 같은 노선 구간 안에서 앞쪽에만 투영한다(반대 방향 오인 방지). */
+    private fun projectAlong(p: GeoPoint, seg: Int): Double? {
+        val run = plan.railRun(seg)
         var best: Pair<Double, Double>? = null // along, crossDistance
-        for (i in startSeg until stops.lastIndex) {
+        for (i in maxOf(run.first, seg - 1)..run.last) {
             val a = stops[i]; val b = stops[i + 1]
             val segLen = b.cumMeters - a.cumMeters
             if (segLen <= 0) continue
@@ -201,7 +252,6 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
     private fun alongAtTime(t: Double): Double = interpolate(t, { it.cumSeconds }, { it.cumMeters })
 
     private inline fun interpolate(x: Double, xs: (TripStop) -> Double, ys: (TripStop) -> Double): Double {
-        val stops = plan.stops
         if (x <= xs(stops.first())) return ys(stops.first())
         for (i in 0 until stops.lastIndex) {
             val x0 = xs(stops[i]); val x1 = xs(stops[i + 1])
@@ -223,6 +273,8 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         const val OFF_ROUTE_M = 1_500.0
         const val AT_STOP_RADIUS_M = 150.0
         const val POINT_ARRIVAL_RADIUS_M = 150.0
+        const val LEG_HANDOFF_M = 150.0
+        const val UNDERGROUND_HANDOFF_M = 500.0
         const val MIN_ETA_SPEED_MPS = 3.0
         const val ADVANCE_M = 80.0
         const val STUCK_MS = 90_000L

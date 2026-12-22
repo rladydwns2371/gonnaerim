@@ -132,17 +132,16 @@ class TripService : LifecycleService() {
             events.forEach { fired = fired + AlertPolicy.keysToRecord(it) }
             val finalArrive = events.any { it.isFinal && it.type == AlertType.ARRIVE }
             t = t.copy(fired = fired, arrivedAtMs = if (finalArrive) (t.arrivedAtMs ?: now) else t.arrivedAtMs)
-            // 같은 틱에 여러 개면 가장 중요한(마지막) 하나만 알린다
-            fire(t.plan, events.maxBy { it.stopIndex * 2 + if (it.type == AlertType.ARRIVE) 1 else 0 })
+            fire(t.plan, AlertPolicy.mostUrgent(events))
         }
         t = t.copy(engine = e.state)
         trip = t
         if (force || events.isNotEmpty() || now - lastSavedMs > SAVE_EVERY_MS) {
             app.activeTrips.save(t); lastSavedMs = now
         }
-        TripStatusHolder.publish(TripStatus(t.plan, p, t.fired, t.arrivedAtMs, now))
+        TripStatusHolder.publish(TripStatusHolder.of(t.plan, p, t.fired, t.arrivedAtMs, now, t.engine))
         updateNotification(t.plan, p, now, force)
-        tracker.start(if (p.remainingSeconds < NEAR_SECONDS || p.remainingMeters < NEAR_METERS) NEAR_INTERVAL_MS else FAR_INTERVAL_MS)
+        tracker.start(if (p.legTargetSeconds < NEAR_SECONDS || p.legTargetMeters < NEAR_METERS) NEAR_INTERVAL_MS else FAR_INTERVAL_MS)
 
         if (restoredWithoutUi && !pausedNotified && lastRawFixMs == 0L && now - serviceStartMs > PAUSED_NOTICE_MS && !p.arrived) {
             pausedNotified = true

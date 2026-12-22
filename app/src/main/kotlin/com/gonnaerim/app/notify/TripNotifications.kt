@@ -12,8 +12,6 @@ import com.gonnaerim.app.MainActivity
 import com.gonnaerim.app.R
 import com.gonnaerim.app.domain.AlertEvent
 import com.gonnaerim.app.domain.AlertType
-import com.gonnaerim.app.domain.StopKind
-import com.gonnaerim.app.domain.TripMode
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
 import com.gonnaerim.app.service.TripActionReceiver
@@ -38,6 +36,11 @@ object TripNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    private fun openMap(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 7, com.gonnaerim.app.MapLinkActivity.intent(context),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     fun progress(context: Context, plan: TripPlan, p: TripProgress, nowMs: Long): Notification {
         val pct = (p.fraction * 100).roundToInt()
         val b = NotificationCompat.Builder(context, NotificationChannels.PROGRESS)
@@ -53,6 +56,7 @@ object TripNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openApp(context))
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, "지도", openMap(context))
             .addAction(0, "이동 종료", action(context, TripActionReceiver.ACTION_STOP, 1))
             // Android 16+: Live Update로 승격 요청(상태 표시줄 칩). 조건이 안 맞으면 시스템이 일반 알림으로 보여준다.
             .setRequestPromotedOngoing(true)
@@ -73,25 +77,17 @@ object TripNotifications {
         val style = NotificationCompat.ProgressStyle().setStyledByProgress(true)
         val segments = mutableListOf<NotificationCompat.ProgressStyle.Segment>()
         val points = mutableListOf<NotificationCompat.ProgressStyle.Point>()
-        if (plan.mode == TripMode.SUBWAY) {
-            var segStart = 0.0
-            var line = plan.stops[1].lineId
-            for (i in 1..plan.stops.lastIndex) {
-                val s = plan.stops[i]
-                val endOfLeg = s.kind == StopKind.TRANSFER || i == plan.stops.lastIndex
-                if (endOfLeg) {
-                    val len = ((s.cumMeters - segStart) / total * SCALE).roundToInt().coerceAtLeast(1)
-                    segments += NotificationCompat.ProgressStyle.Segment(len).setColor(lineColor(line))
-                    segStart = s.cumMeters
-                    line = plan.stops.getOrNull(i + 1)?.lineId ?: line
-                    if (s.kind == StopKind.TRANSFER) {
-                        points += NotificationCompat.ProgressStyle.Point((s.cumMeters / total * SCALE).roundToInt().coerceIn(1, SCALE - 1))
-                            .setColor(BRAND)
-                    }
-                }
+        var segStart = 0.0
+        for (i in plan.legEnds) {
+            val s = plan.stops[i]
+            val len = ((s.cumMeters - segStart) / total * SCALE).roundToInt().coerceAtLeast(1)
+            val color = if (plan.segmentIsFree(i - 1)) BRAND else lineColor(s.lineId)
+            segments += NotificationCompat.ProgressStyle.Segment(len).setColor(color)
+            segStart = s.cumMeters
+            if (i != plan.stops.lastIndex) {
+                points += NotificationCompat.ProgressStyle.Point((s.cumMeters / total * SCALE).roundToInt().coerceIn(1, SCALE - 1))
+                    .setColor(BRAND)
             }
-        } else {
-            segments += NotificationCompat.ProgressStyle.Segment(SCALE).setColor(BRAND)
         }
         style.setProgressSegments(segments)
         if (points.isNotEmpty()) style.setProgressPoints(points)
@@ -120,22 +116,32 @@ object TripNotifications {
             .setContentIntent(openApp(context))
             .setDeleteIntent(action(context, TripActionReceiver.ACTION_SILENCE, 3))
             .addAction(0, "확인", action(context, TripActionReceiver.ACTION_SILENCE, 2))
+            .addAction(0, "지도 보기", openMap(context))
             .apply { if (e.isFinal && e.type == AlertType.ARRIVE) addAction(0, "이동 종료", action(context, TripActionReceiver.ACTION_STOP, 4)) }
             .build()
     }
 
     fun alertText(plan: TripPlan, e: AlertEvent): Pair<String, String> {
         val name = e.stop.name
+        val k = e.stopIndex
+        // 이 지점으로 오는 구간이 좌표 구간(버스·도보)인지, 여기서 내려 좌표 구간으로 갈아타는지
+        val byFree = plan.segmentIsFree(k - 1)
+        val toFree = !e.isFinal && plan.segmentIsFree(k)
+        val after = if (e.isFinal) null else plan.alertStopIndices.firstOrNull { it > k }?.let { plan.stops[it].name }
         return when {
-            e.type == AlertType.PREPARE && e.isFinal -> when (plan.mode) {
-                TripMode.SUBWAY -> "곧 $name 도착" to "${plan.alerts.stopsBefore}역 남았어요. 내릴 준비를 하세요."
-                TripMode.POINT -> "곧 $name 도착" to "${plan.alerts.minutesBefore}분 안쪽이에요. 내릴 준비를 하세요."
+            e.type == AlertType.PREPARE && e.isFinal ->
+                if (byFree) "곧 $name 도착" to "${plan.alerts.minutesBefore}분 안쪽이에요. 내릴 준비를 하세요."
+                else "곧 $name 도착" to "${plan.alerts.stopsBefore}역 남았어요. 내릴 준비를 하세요."
+            e.type == AlertType.PREPARE -> when {
+                byFree -> "곧 $name 도착" to "내려서 ${after}까지 갈아탈 준비를 하세요."
+                toFree -> "곧 ${name}에서 내려요" to "내려서 ${after}까지 가요."
+                else -> "곧 $name 환승" to "환승할 역이 다가와요."
             }
-            e.type == AlertType.PREPARE -> "곧 $name 환승" to "환승할 역이 다가와요."
-            e.isFinal -> when (plan.mode) {
-                TripMode.SUBWAY -> "이번 역 ${name}에서 내리세요" to "목적지에 도착했어요."
-                TripMode.POINT -> "$name 근처예요, 내리세요" to "하차 벨을 누를 때예요."
-            }
+            e.isFinal ->
+                if (byFree) "$name 근처예요, 내리세요" to "하차 벨을 누를 때예요."
+                else "이번 역 ${name}에서 내리세요" to "목적지에 도착했어요."
+            byFree -> "$name 근처예요, 내리세요" to "다음은 ${after}까지 가요."
+            toFree -> "이번 역 ${name}에서 내리세요" to "다음은 ${after}까지 가요."
             else -> "${name}에서 환승하세요" to "이번 역에서 갈아타요."
         }
     }

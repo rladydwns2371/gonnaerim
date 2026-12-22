@@ -195,8 +195,8 @@ private fun SavedRow(s: SavedTrip, network: SubwayNetwork?, star: Boolean, onOpe
                         val to = network?.stations?.get(s.toStationId)
                         "지하철 · ${to?.name ?: "역 정보 없음"} 하차"
                     }
-                    TripMode.POINT -> "장소 · 거리 기준 알림"
-                }
+                    TripMode.POINT, TripMode.MIXED -> "장소 · 거리 기준 알림"
+                } + if (s.next.isNotEmpty()) " · 갈아타기 ${s.next.size}번" else ""
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
             }
             onQuickStart?.let {

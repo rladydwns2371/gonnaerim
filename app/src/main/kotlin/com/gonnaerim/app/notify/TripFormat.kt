@@ -34,10 +34,15 @@ object TripFormat {
     fun chip(plan: TripPlan, p: TripProgress): String = when {
         p.arrived -> "도착"
         plan.mode == TripMode.SUBWAY -> "${p.stopsRemaining}역"
-        else -> minutes(p.remainingSeconds).let { if (it == "곧") "곧" else it }
+        plan.mode == TripMode.MIXED && !p.onFreeLeg -> legStopsLeft(p).let { if (it <= 0) "곧" else "${it}역" }
+        plan.mode == TripMode.MIXED -> minutes(p.legTargetSeconds)
+        else -> minutes(p.remainingSeconds)
     }
 
-    /** 알림 제목: 가장 중요한 한 가지. */
+    /** 이어 붙인 이동에서 지금 구간의 내릴 곳까지 남은 역 수. */
+    fun legStopsLeft(p: TripProgress): Int = (p.legTargetIndex - p.passedIndex).coerceAtLeast(0)
+
+    /** 알림 제목: 가장 중요한 한 가지. 이어 붙인 이동이면 지금 구간에서 내릴 곳 기준. */
     fun headline(plan: TripPlan, p: TripProgress): String {
         if (p.arrived) return "${plan.destination.name} 도착"
         return when (plan.mode) {
@@ -47,12 +52,25 @@ object TripFormat {
                 else "${plan.destination.name}까지 ${p.stopsRemaining}역 · 다음 $next"
             }
             TripMode.POINT -> "${plan.destination.name}까지 ${distance(p.remainingMeters)}"
+            TripMode.MIXED -> {
+                val target = plan.stops[p.legTargetIndex]
+                if (p.onFreeLeg) return "${target.name}까지 ${distance(p.legTargetMeters)}"
+                val left = legStopsLeft(p)
+                val getOff = p.legTargetIndex == plan.stops.lastIndex || plan.segmentIsFree(p.legTargetIndex)
+                val next = plan.stops.getOrNull(p.passedIndex + 1)?.name ?: target.name
+                when {
+                    left <= 1 && getOff -> "다음 역에서 내려요 · ${target.name}"
+                    left <= 1 -> "다음 역에서 환승 · ${target.name}"
+                    else -> "${target.name}까지 ${left}역 · 다음 $next"
+                }
+            }
         }
     }
 
     fun detail(plan: TripPlan, p: TripProgress, nowMs: Long): String {
         if (p.arrived) return "이동을 마쳤어요"
-        val eta = "약 ${minutes(p.remainingSeconds)} · ${arrivalClock(nowMs, p.remainingSeconds)} 도착 예정"
+        val dest = if (plan.mode == TripMode.MIXED && p.legTargetIndex != plan.stops.lastIndex) "${plan.destination.name} " else ""
+        val eta = "${dest}약 ${minutes(p.remainingSeconds)} · ${arrivalClock(nowMs, p.remainingSeconds)} 도착 예정"
         if (p.awaitingFirstFix) return "$eta · 현재 위치 확인 중"
         return when (p.confidence) {
             Confidence.GPS -> eta
