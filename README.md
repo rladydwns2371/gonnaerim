@@ -75,3 +75,7 @@ Windows + 비ASCII 경로에서는 `bash scripts/dev.sh ci`(G: 가상 드라이�
 
 ## 데이터 출처
 지하철 노선·역 데이터 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
+## 라이선스
+© 2026 yongjun. All rights reserved. 코드는 포트폴리오 열람용으로 공개합니다. 오픈소스 라이선스를 부여하지 않으므로, 허락 없이 복제·수정·재배포(앱 재출시 포함)할 수 없습니다.
+(위 지하철 데이터는 ODbL, `.claude/skills/` 안의 스킬은 각 폴더의 LICENSE를 따릅니다.)
