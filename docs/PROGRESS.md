@@ -6,6 +6,7 @@
 - MVP 기능(P0 15개 + P1 대부분) 구현, 단위 테스트 42개 통과, 에뮬레이터 시나리오 18개 수행(TEST_REPORT.md).
 - 2026-12-22 추가: 지하철↔버스·도보 **이어 가기**(TripMode.MIXED, D-014), 이동 화면 **경로 약도** + **"지도 앱에서 보기"**(이동 화면·진행 알림·하차 알림, D-015).
 - 릴리스 AAB 빌드 가능(미서명). 스토어 문서 초안 완료(docs/store/).
+- 2026-12-22: GitHub public 저장소(rladydwns2371/gonnaerim) + Actions(Android CI·Secret Scan·CodeQL·Dependency Review·Dependabot, D-016). 로컬 `dev.sh ci` = CI와 같은 태스크.
 - **실기기·실제 탑승 테스트는 아직 없음.** 출시 전 필수(FIELD_TEST.md).
 
 ## 사용자 결정/승인 대기
@@ -25,6 +26,7 @@
 ```
 bash scripts/dev.sh test        # 단위 테스트
 bash scripts/dev.sh build       # 디버그 APK
+bash scripts/dev.sh ci          # 테스트+lint+빌드(GitHub Actions와 동일)
 bash scripts/dev.sh emu         # 에뮬레이터(pixel36)
 bash scripts/dev.sh install && bash scripts/dev.sh run 강남
 bash scripts/dev.sh sim "강남,역삼,선릉,삼성,종합운동장,잠실새내,잠실" 40 3 [끊김시작역:끊김끝역]

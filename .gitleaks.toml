@@ -1,0 +1,48 @@
+# gitleaks 설정 — CI(.github/workflows/secret-scan.yml)와 pre-commit 훅이 같이 쓴다.
+# 기본 규칙(useDefault)에 더해, AI 도구 작업 중 섞여 들어가기 쉬운 키 형식 중 기본 규칙이 놓치는 것을 추가한다.
+# 규칙을 추가하면 전체 이력 스캔(`gitleaks git .`)이 green 인지 먼저 확인한다.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "anthropic-api-key-any"
+description = "Anthropic API key (sk-ant-…, 기본 규칙의 api03 형식 밖 포함)"
+regex = '''sk-ant-[A-Za-z0-9_\-]{80,120}'''
+entropy = 3.5
+keywords = ["sk-ant-"]
+
+[[rules]]
+id = "xai-api-key"
+description = "xAI (Grok) API key"
+regex = '''xai-[A-Za-z0-9]{70,90}'''
+entropy = 3.5
+keywords = ["xai-"]
+
+[[rules]]
+id = "google-aq-api-key"
+description = "Google API key 신형(AQ.…) — 기본 gcp-api-key 는 AIza 형식만 본다"
+regex = '''AQ\.[A-Za-z0-9_\-]{45,60}'''
+entropy = 3.5
+keywords = ["aq."]
+
+[[rules]]
+id = "openai-compatible-sk48"
+description = "sk- + 48자 영숫자 키(OpenAI 호환 프록시 등)"
+regex = '''sk-[A-Za-z0-9]{48}\b'''
+entropy = 3.5
+keywords = ["sk-"]
+
+[[rules]]
+id = "android-signing-password"
+description = "keystore.properties 형식의 서명 비밀번호가 저장소에 들어온 경우"
+regex = '''(?im)^\s*(?:storePassword|keyPassword)\s*[=:]\s*["']?[^\s"'()$]{6,}["']?\s*$'''
+keywords = ["storepassword", "keypassword"]
+
+[allowlist]
+description = "빌드 산출물·번들 데이터는 검사하지 않는다(비밀값이 생길 수 없는 경로)."
+paths = [
+    '''(^|/)build/''',
+    '''^app/src/main/assets/subway\.json$''',
+    '''^gradle/wrapper/gradle-wrapper\.jar$''',
+]

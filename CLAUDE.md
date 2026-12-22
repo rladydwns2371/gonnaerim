@@ -4,13 +4,14 @@
 
 ## 시작할 때
 1. `docs/PROGRESS.md`(현재 상태·다음 작업)를 먼저 읽는다. 필요한 문서만 그때 연다.
-2. 빌드/테스트는 반드시 `scripts/dev.sh` 사용(경로에 한글 → G: 드라이브 우회). `bash scripts/dev.sh test` / `build` / `install`.
+2. 빌드/테스트는 반드시 `scripts/dev.sh` 사용(경로에 한글 → G: 드라이브 우회). `bash scripts/dev.sh test` / `build` / `ci`(테스트+lint+빌드, GitHub Actions와 동일) / `install`.
 
 ## 규칙
 - 핵심 로직은 `app/src/main/kotlin/.../domain`(순수 Kotlin, Android 의존 금지) + 단위 테스트. 로직 변경 시 테스트 먼저/함께.
 - "완료" 주장 전 `dev.sh test` 통과 + 실제 빌드 확인. 실행하지 않은 테스트를 성공으로 기록하지 않는다(TEST_REPORT는 실측/시뮬레이션/미검증 구분).
 - 위치: 사용자가 시작한 Foreground Service(type=location)에서만. `ACCESS_BACKGROUND_LOCATION`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `USE_FULL_SCREEN_INTENT` 추가 금지(Play 정책, DECISIONS D-004).
 - 위치·검색어를 외부로 전송하는 기능, 계정, 유료 API, 외부 배포·Play 제출·git push는 사용자 승인 필요.
+- 저장소는 public(github.com/rladydwns2371/gonnaerim). 키·토큰·서명 파일·개인정보를 커밋하지 않는다(Secret Scan이 막음, `.github/workflows/README.md`).
 - 추정값은 추정이라고 표시한다(Confidence). 잘못된 정보를 확정적으로 보여주지 않는다.
 - UI 문구는 짧은 해요체. 색·간격은 `ui/theme/Theme.kt` 토큰만 사용(docs/DESIGN_SYSTEM.md).
 - 의존성 추가는 이유를 DECISIONS.md에 한 줄로 남긴다. DI 프레임워크·Room은 쓰지 않는다(규모 대비 과함).
