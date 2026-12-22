@@ -1,5 +1,6 @@
 package com.gonnaerim.app.ui
 
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -55,6 +56,8 @@ object SystemChecks {
     }
 
     /** 테스트 알림: 실제 도착 알림과 같은 채널·진동·알람음(3초). */
+    // 알림 권한이 없으면 notify가 무시되거나 SecurityException을 던진다 → runCatching으로 받는다.
+    @SuppressLint("MissingPermission")
     fun sendTestAlert(context: Context, sound: Boolean) {
         val n = NotificationCompat.Builder(context, NotificationChannels.ALERT)
             .setSmallIcon(R.drawable.ic_stat_gonnaerim)
