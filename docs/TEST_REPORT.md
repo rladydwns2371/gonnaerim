@@ -15,8 +15,10 @@
 | StuckFixTest | 4 | 통과 | 같은 좌표 반복 시 추정 전환, 출발 전 정지 시 추정 안 함, 첫 위치 상태, 끊김 후 복귀 위치 수용(F-012 회귀) |
 | AlertPolicyTest | 6 | 통과 | 준비/도착 시점, 중복 방지, 지나친 역 건너뜀, 지점 모드 |
 | MixedTripTest | 8 | 통과 | 지하철+버스 구간 잇기, 도보 연결, 구간 넘김, 환승·목적지 알림 순서, 짧은 구간 준비 알림 생략, 버스→지하철 지하 진입 추정, 노선 끝 넘지 않는 추정 |
+| MetricsTest | 6 | 통과 | 모든 이벤트 조합이 허용 목록 통과, 좌표·자유 문자열·미등록 키 거부, 분석 도구 길이 제한, 광고는 이동 중·이동/경로/온보딩 화면 금지, domain에 Android·JVM API 없음 |
+| MinHeapTest | 1 | 통과 | 경로 탐색용 힙이 무작위 500개를 정렬 순서로 꺼냄(PriorityQueue 대체) |
 | BundledDataTest | 6 | 통과 | 실제 번들 데이터: 강남→잠실 6정거장, 서울역→강남 환승·20~50분, 주요 환승역 병합, 부산 경로, 수도권 연결성 |
-| **합계** | **42** | **42 통과 / 0 실패** | |
+| **합계** | **49** | **49 통과 / 0 실패** | `dev.sh ci`(테스트+lint+빌드) 통과 |
 
 ### 1-1. CI — 실측 (GitHub Actions, 2026-12-22)
 - `Android CI`(ubuntu, JDK 17): 단위 테스트 42개 통과 · `lintDebug` 에러 0 · 디버그 APK 빌드 성공(아티팩트 약 13MB).
@@ -50,6 +52,7 @@
 | E16 | E15 이동: 지하철 구간 → 선릉 근처에서 버스 구간으로 넘김 → 도착 | 시뮬레이션 | 통과: fired=[2:PREPARE, 2:ARRIVE, 3:PREPARE, 3:ARRIVE] 각 1회, 문구 "곧 선릉에서 내려요 · 내려서 대치동까지 가요". **버그 발견→수정**: 버스 구간에서도 지난 역(선릉)이 '지금 여기'로 표시(F-016) | 26, 27, 28 |
 | E17 | 이동 화면 "지도 앱에서 보기" → Google 지도에 '현재 위치' 핀 | 실측(에뮬레이터 Google 지도) | 통과 | 29_open_in_maps |
 | E18 | 하차 알림의 "지도 보기" 버튼 → 화면 없는 MapLinkActivity → 지도 앱 | 실측 | 통과(logcat: MapLinkActivity → MapsActivity) | 30_alert_map_action |
+| E19 | 이벤트 입구: 이어 가기 이동 1회 동안 디버그 logcat(`GonnaerimEvent`) 확인 | 시뮬레이션 | 통과: trip_start{mixed, legs=2, from=recent} → alert_fired 4건(환승 준비·도착 rail/gps, 목적지 준비·도착 free/gps) → map_open{trip_screen}, 수동 종료 시 trip_end{manual}. 좌표·이름 없음. 기기 밖 전송 없음(전송 구현 자체가 없음) | logcat |
 
 ## 3. 미검증 (실기기·실제 탑승 필요 → FIELD_TEST.md)
 - 실제 지하철 지하 구간에서의 위치 품질과 추정 정확도(알림이 몇 초/몇 역 오차인지)
