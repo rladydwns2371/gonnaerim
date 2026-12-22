@@ -18,3 +18,4 @@ keystore.properties
 *.keystore
 /app/build
 /app/release
+dist/
