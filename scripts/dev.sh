@@ -11,7 +11,8 @@ ADB="$SDK/platform-tools/adb.exe"
 DRIVE="G:"
 
 ensure_drive() {
-  if ! cmd.exe /c subst | grep -q "^$DRIVE"; then cmd.exe /c "subst $DRIVE \"${PROJ_WIN//\//\\}\""; fi
+  # cmd.exe 를 거치면 따옴표가 \" 로 넘어가 경로가 깨진다 → subst.exe 직접 호출
+  if ! subst.exe | grep -q "^$DRIVE"; then subst.exe "$DRIVE" "${PROJ_WIN//\//\\}"; fi
 }
 gradle() { ensure_drive; (cd /g/ && env -u MSYS_NO_PATHCONV ./gradlew -q "$@"); }
 
