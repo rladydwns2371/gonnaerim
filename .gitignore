@@ -19,3 +19,4 @@ keystore.properties
 /app/build
 /app/release
 dist/
+app/google-services.json

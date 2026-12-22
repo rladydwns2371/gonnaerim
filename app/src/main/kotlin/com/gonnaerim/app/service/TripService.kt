@@ -15,11 +15,15 @@ import com.gonnaerim.app.data.ActiveTrip
 import com.gonnaerim.app.domain.AlertEvent
 import com.gonnaerim.app.domain.AlertPolicy
 import com.gonnaerim.app.domain.AlertType
+import com.gonnaerim.app.domain.Confidence
 import com.gonnaerim.app.domain.EngineState
 import com.gonnaerim.app.domain.LocationFix
 import com.gonnaerim.app.domain.ProgressEngine
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
+import com.gonnaerim.app.domain.metrics.AppEvent
+import com.gonnaerim.app.domain.metrics.EndReason
+import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.location.LocationTracker
 import com.gonnaerim.app.location.hasLocationPermission
 import com.gonnaerim.app.notify.AlertPlayer
@@ -52,7 +56,7 @@ class TripService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
-            ACTION_STOP -> { endTrip(); return START_NOT_STICKY }
+            ACTION_STOP -> { endTrip(EndReason.MANUAL); return START_NOT_STICKY }
             ACTION_SILENCE -> { player.silence(); return if (engine == null) stopIfIdle() else START_STICKY }
             ACTION_ANCHOR -> {
                 val idx = intent.getIntExtra(EXTRA_INDEX, -1)
@@ -132,7 +136,7 @@ class TripService : LifecycleService() {
             events.forEach { fired = fired + AlertPolicy.keysToRecord(it) }
             val finalArrive = events.any { it.isFinal && it.type == AlertType.ARRIVE }
             t = t.copy(fired = fired, arrivedAtMs = if (finalArrive) (t.arrivedAtMs ?: now) else t.arrivedAtMs)
-            fire(t.plan, AlertPolicy.mostUrgent(events))
+            fire(t.plan, AlertPolicy.mostUrgent(events), p.confidence)
         }
         t = t.copy(engine = e.state)
         trip = t
@@ -151,12 +155,15 @@ class TripService : LifecycleService() {
 
         val arrivedAt = t.arrivedAtMs
         when {
-            arrivedAt != null && now - arrivedAt > AUTO_END_AFTER_ARRIVAL_MS -> endTrip()
-            now - t.engine.startMs > MAX_TRIP_MS -> endTrip()
+            arrivedAt != null && now - arrivedAt > AUTO_END_AFTER_ARRIVAL_MS -> endTrip(EndReason.AUTO_AFTER_ARRIVAL)
+            now - t.engine.startMs > MAX_TRIP_MS -> endTrip(EndReason.TIME_LIMIT)
         }
     }
 
-    private fun fire(plan: TripPlan, e: AlertEvent) {
+    private fun fire(plan: TripPlan, e: AlertEvent, confidence: Confidence) {
+        Telemetry.log(AppEvent.AlertFired(e.type,
+            if (e.isFinal) AppEvent.AlertFired.Target.DESTINATION else AppEvent.AlertFired.Target.TRANSFER,
+            freeLeg = plan.segmentIsFree((e.stopIndex - 1).coerceAtLeast(0)), estimated = confidence != Confidence.GPS))
         val nm = getSystemService(NotificationManager::class.java)
         nm.notify(TripNotifications.ALERT_ID, TripNotifications.alert(this, plan, e))
         val (title, _) = TripNotifications.alertText(plan, e)
@@ -172,7 +179,11 @@ class TripService : LifecycleService() {
             .notify(TripNotifications.PROGRESS_ID, TripNotifications.progress(this, plan, p, now))
     }
 
-    private fun endTrip() {
+    private fun endTrip(reason: EndReason) {
+        trip?.let { t ->
+            val minutes = (System.currentTimeMillis() - t.engine.startMs) / 60_000
+            Telemetry.log(AppEvent.TripEnd(reason, minutes, reachedDestination = t.arrivedAtMs != null))
+        }
         tickJob?.cancel()
         tracker.stop()
         player.silence()

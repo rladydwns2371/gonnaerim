@@ -1,5 +1,11 @@
 package com.gonnaerim.app.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,9 +39,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gonnaerim.app.AppLinks
 import com.gonnaerim.app.BuildConfig
 import com.gonnaerim.app.R
 import com.gonnaerim.app.data.UserSettings
+import com.gonnaerim.app.domain.metrics.AppEvent
+import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
 import com.gonnaerim.app.ui.Card
@@ -106,6 +115,23 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit)
                 }
             }
             if (showPrivacy) { Spacer(Modifier.height(8.dp)); Tip(PRIVACY_SUMMARY) }
+            if (AppLinks.FEEDBACK_EMAIL.isNotEmpty() || AppLinks.IOS_WAITLIST_URL.isNotEmpty()) {
+                SectionLabel("의견과 소식")
+                Card {
+                    Column {
+                        if (AppLinks.FEEDBACK_EMAIL.isNotEmpty()) LinkRow("의견 보내기") {
+                            Telemetry.log(AppEvent.FeedbackOpen)
+                            openSafely(context, feedbackIntent())
+                        }
+                        if (AppLinks.FEEDBACK_EMAIL.isNotEmpty() && AppLinks.IOS_WAITLIST_URL.isNotEmpty())
+                            HorizontalDivider(color = MaterialTheme.extra.hairline)
+                        if (AppLinks.IOS_WAITLIST_URL.isNotEmpty()) LinkRow("아이폰 버전 소식 받기") {
+                            Telemetry.log(AppEvent.IosInterestOpen)
+                            openSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.IOS_WAITLIST_URL)))
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Text("지하철 노선·역 데이터 ${network?.attribution ?: "© OpenStreetMap contributors (ODbL 1.0)"} · 기준일 ${network?.version ?: "-"}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
@@ -146,5 +172,18 @@ private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (B
 private fun LinkRow(title: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** 메일 앱으로 의견 보내기. 위치·이동 기록은 넣지 않고 앱·기기 정보만 미리 채운다. */
+private fun feedbackIntent(): Intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).apply {
+    putExtra(Intent.EXTRA_EMAIL, arrayOf(AppLinks.FEEDBACK_EMAIL))
+    putExtra(Intent.EXTRA_SUBJECT, "[곧내림] 의견")
+    putExtra(Intent.EXTRA_TEXT, "\n\n---\n곧내림 ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}")
+}
+
+private fun openSafely(context: Context, intent: Intent) {
+    try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "열 수 있는 앱이 없어요", Toast.LENGTH_SHORT).show()
     }
 }

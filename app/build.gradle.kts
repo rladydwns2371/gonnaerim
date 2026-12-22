@@ -14,7 +14,10 @@ val keystoreProps = Properties().apply {
 
 android {
   namespace = "com.gonnaerim.app"
-  compileSdk = 36
+  // androidx core 1.20·Compose BOM 2026.12 가 37.1 이상을 요구한다. targetSdk(실행 동작)는 36 유지.
+  compileSdk {
+    version = release(37) { minorApiLevel = 2 }
+  }
 
   defaultConfig {
     applicationId = "com.gonnaerim.app"

@@ -103,7 +103,9 @@ fun AppRoot(vm: AppViewModel) {
                         "trip" -> trip?.let { st ->
                             val net by vm.network.collectAsStateWithLifecycle()
                             TripScreen(st, lineColorOf = { id -> lineColor(net?.lines?.get(id)?.color) }, onStop = { vm.stopTrip() }, onAnchor = vm::anchorAt,
-                                onOpenMap = { com.gonnaerim.app.MapLinkActivity.openMap(context, st.currentPoint, if (st.currentIsEstimate) "추정 위치" else "현재 위치") })
+                                onOpenMap = {
+                                    com.gonnaerim.app.metrics.Telemetry.log(com.gonnaerim.app.domain.metrics.AppEvent.MapOpen(com.gonnaerim.app.domain.metrics.MapSource.TRIP_SCREEN))
+                                    com.gonnaerim.app.MapLinkActivity.openMap(context, st.currentPoint, if (st.currentIsEstimate) "추정 위치" else "현재 위치") })
                         }
                         "settings" -> {
                             BackHandler { screen = Screen.HOME }

@@ -4,14 +4,14 @@
 | 항목 | 선택 | 이유 |
 |---|---|---|
 | 플랫폼 | Android 네이티브(Kotlin, Compose, Material 3) | 핵심이 Foreground Service·알림·Live Update(ProgressStyle) 같은 플랫폼 API. Flutter/RN은 결국 네이티브 브리지가 필요하고 Android-only 출시라 이점 없음 |
-| 최소/대상 SDK | min 26 / target 36 / compile 36 | 2026-08-31부터 신규 앱 target 36 필수. 26 미만은 점유율 미미 |
+| 최소/대상 SDK | min 26 / target 36 / compile 37.2 | 2026-08-31부터 신규 앱 target 36 필수. 26 미만은 점유율 미미. compile은 최신 androidx 요구로 37.2(D-017) |
 | 위치 | Fused Location(Play 서비스) → 없으면 LocationManager | 정확도·배터리 균형, GMS 없는 기기 대비 |
 | 저장 | DataStore(설정·즐겨찾기), AtomicFile JSON(진행 중 이동) | 서비스가 동기적으로 복구해야 해서 이동 상태는 파일. Room은 과함 |
 | 직렬화 | kotlinx.serialization | 도메인 모델 그대로 저장 |
 | DI | 수동(Application 컨테이너) | 객체 5개 수준 |
 | 지하철 데이터 | OSM 추출 → `assets/subway.json`(110KB, 38노선·980역) | 무료·오프라인·키 불필요. ODbL 표기 |
 | 장소 검색 | 기기 Geocoder | 무료, 키 불필요. 정확도는 제한적(P2: Kakao Local via 프록시) |
-| 지도 | 없음 | 핵심 가치가 "지도를 안 봐도 됨". 비용·정책 리스크 제거 |
+| 지도 | 타일 없는 경로 약도 + 지도 앱 연결(geo:) | 핵심 가치가 "지도를 안 봐도 됨". 키·비용·위치 노출 없음(D-015) |
 | 서버 | 없음 | 운영비 0원. 실시간 API 도입 시 Cloudflare Workers 프록시(research/TECH_FEASIBILITY.md) |
 
 ## 구조
@@ -22,7 +22,9 @@ app/src/main/kotlin/com/gonnaerim/app/
 │   ├── Trip.kt           TripPlan/TripStop/AlertSettings (직렬화)
 │   ├── SubwayNetwork.kt  노선망, 검색(초성), 다익스트라 경로(환승 비용)
 │   ├── ProgressEngine.kt 위치/시간 → 진행률·남은 역·ETA·신뢰도, 상태 직렬화
-│   └── AlertPolicy.kt    준비/도착 알림 시점, 중복 방지 키
+│   ├── AlertPolicy.kt    준비/도착 알림 시점, 중복 방지 키
+│   └── metrics/          분석 이벤트(AppEvent)·허용 목록(EventPrivacy)·광고 배치(AdPolicy)
+├── metrics/         Telemetry: 이벤트 단일 입구(현재 기기 밖 전송 없음)
 ├── data/            DataStore(PrefsStore), ActiveTripStore(AtomicFile)
 ├── location/        LocationTracker(Fused/플랫폼, 적응형 간격)
 ├── service/         TripService(FGS), TripActionReceiver(알림 버튼), TripStatusHolder(StateFlow)
@@ -50,3 +52,13 @@ app/src/main/kotlin/com/gonnaerim/app/
 - 지하 구간 정확도는 시간 추정에 의존(실시간 열차 위치 API 미도입). 급행 미지원(완행 기준).
 - 버스는 노선·정류장 순서 없이 거리 기반.
 - OSM 데이터 품질에 의존(신규 개통 노선 반영 지연 가능).
+
+## 사업 검증 계측 (BUSINESS_KPI.md, ANALYTICS.md)
+- 화면·서비스는 `Telemetry.log(AppEvent.…)`만 부른다. 분석 도구는 `EventSink` 구현 하나로 갈아 끼운다(SDK 의존을 한 파일에 가둠).
+- 광고는 `AdPolicy.bannerAllowed(screen, tripActive)`가 허락한 곳에만. 이동 중·알림·출발 직전에는 없음.
+
+## iOS 확장 대비
+- **공유 가능한 것**: `domain/`(진행 엔진, 알림 정책, 노선망·경로, 이어 가기, 이벤트 정의) + `assets/subway.json`. Android·JVM API를 쓰지 않도록 테스트가 막는다(`MetricsTest.domainIsPlatformFree`: android/java import, `Math.`, `System.` 금지 → 2026-12-22 `java.util.PriorityQueue`·`Math.toRadians`를 순수 Kotlin으로 교체).
+- **경로**: iOS 진출이 결정되면 `domain`을 Kotlin Multiplatform `shared` 모듈로 옮기고(kotlinx.serialization은 KMP 지원), iOS는 Swift 앱에서 이 모듈을 프레임워크로 쓴다. 시간은 지금처럼 `nowMs: Long`을 인자로 받는다(플랫폼 시계에 의존하지 않음).
+- **플랫폼별로 새로 만들 것**: 위치(CoreLocation, 백그라운드 위치는 iOS 정책상 "사용 중" 권한 + 백그라운드 모드 필요), 진행 표시(Live Activity/Dynamic Island ↔ Android ProgressStyle), 알람음·진동(iOS는 무음 모드에서 소리 제약 — 시장 조사 참고), 저장(UserDefaults/파일), 지오코딩(CLGeocoder), 지도 연결(Apple 지도 URL).
+- **주의**: iOS는 백그라운드 실행 제약이 Android와 달라 지하 구간 시간 추정·알림 타이밍을 iOS에서 따로 실측해야 한다.

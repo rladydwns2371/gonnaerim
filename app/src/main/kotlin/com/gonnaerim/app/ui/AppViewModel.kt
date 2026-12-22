@@ -17,6 +17,9 @@ import com.gonnaerim.app.domain.SubwayRoute
 import com.gonnaerim.app.domain.TripMode
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.distanceMeters
+import com.gonnaerim.app.domain.metrics.AppEvent
+import com.gonnaerim.app.domain.metrics.StartSource
+import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.location.LocationTracker
 import com.gonnaerim.app.service.TripService
 import com.gonnaerim.app.service.TripStatusHolder
@@ -277,7 +280,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startTrip(alerts: AlertSettings): Boolean {
         val plan = buildPlan(alerts) ?: return false
         val saved = draftAsSaved() ?: return false
+        val from = when {
+            favorites.value.any { it.routeKey == saved.routeKey } -> StartSource.FAVORITE
+            recents.value.any { it.routeKey == saved.routeKey } -> StartSource.RECENT
+            else -> StartSource.NEW
+        }
         TripService.start(getApplication(), plan)
+        Telemetry.log(AppEvent.TripStart(plan.mode, plan.legEnds.size, plan.stops.size - 1, from))
         viewModelScope.launch { g.prefs.addRecent(saved.copy(lastUsedMs = System.currentTimeMillis())) }
         _draft.value = null
         _chain.value = emptyList()
@@ -307,7 +316,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isFavorite(saved: SavedTrip?): Boolean = saved != null && favorites.value.any { it.routeKey == saved.routeKey }
 
-    fun toggleFavorite() { draftAsSaved()?.let { s -> viewModelScope.launch { g.prefs.toggleFavorite(s) } } }
+    fun toggleFavorite() {
+        draftAsSaved()?.let { s ->
+            if (!isFavorite(s)) Telemetry.log(AppEvent.FavoriteSaved)
+            viewModelScope.launch { g.prefs.toggleFavorite(s) }
+        }
+    }
     fun removeFavorite(id: String) = viewModelScope.launch { g.prefs.removeFavorite(id) }
 
     /** 즐겨찾기·최근 목적지를 초안으로 불러온다. */
@@ -333,7 +347,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAlerts(a: AlertSettings) = viewModelScope.launch { g.prefs.updateAlerts(a) }
-    fun finishOnboarding() = viewModelScope.launch { g.prefs.setOnboardingDone() }
+    fun finishOnboarding() = viewModelScope.launch { g.prefs.setOnboardingDone(); Telemetry.log(AppEvent.OnboardingComplete) }
     fun clearRecents() = viewModelScope.launch { g.prefs.clearRecents() }
 
     fun stopTrip() = TripService.send(getApplication(), TripService.ACTION_STOP)

@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import com.gonnaerim.app.domain.GeoPoint
+import com.gonnaerim.app.domain.metrics.AppEvent
+import com.gonnaerim.app.domain.metrics.MapSource
+import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.service.TripService
 import com.gonnaerim.app.service.TripStatusHolder
 import java.util.Locale
@@ -28,6 +31,7 @@ class MapLinkActivity : Activity() {
         } else {
             // 알람이 울리는 중이면 멈추고 지도를 연다
             TripService.send(this, TripService.ACTION_SILENCE)
+            Telemetry.log(AppEvent.MapOpen(MapSource.NOTIFICATION))
             openMap(this, status.currentPoint, if (status.currentIsEstimate) "추정 위치" else "현재 위치")
         }
         finish()

@@ -2,7 +2,6 @@ package com.gonnaerim.app.domain
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.util.PriorityQueue
 
 @Serializable
 data class StationDto(val id: String, val name: String, val lat: Double, val lon: Double, val region: String = "")
@@ -105,13 +104,13 @@ class SubwayNetwork(data: SubwayDataDto) {
         data class State(val station: String, val line: String)
         val dist = HashMap<State, Double>()
         val prev = HashMap<State, State>()
-        val pq = PriorityQueue<Pair<Double, State>>(compareBy { it.first })
+        val pq = MinHeap<State>()
         for (lineId in stations.getValue(fromId).lineIds) {
-            val s = State(fromId, lineId); dist[s] = 0.0; pq += 0.0 to s
+            val s = State(fromId, lineId); dist[s] = 0.0; pq.add(0.0, s)
         }
         var goal: State? = null
         while (pq.isNotEmpty()) {
-            val (d, s) = pq.poll()!!
+            val (d, s) = pq.poll()
             if (d > (dist[s] ?: Double.MAX_VALUE)) continue
             if (s.station == toId) { goal = s; break }
             // 같은 역에서 다른 노선으로 환승
