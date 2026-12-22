@@ -97,7 +97,7 @@ jobs:
   # version catalog(libs.versions.toml)의 전이 의존성까지 본다.
   dependency-submission:
     name: Dependency graph
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

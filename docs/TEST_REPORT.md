@@ -18,6 +18,12 @@
 | BundledDataTest | 6 | 통과 | 실제 번들 데이터: 강남→잠실 6정거장, 서울역→강남 환승·20~50분, 주요 환승역 병합, 부산 경로, 수도권 연결성 |
 | **합계** | **42** | **42 통과 / 0 실패** | |
 
+### 1-1. CI — 실측 (GitHub Actions, 2026-12-22)
+- `Android CI`(ubuntu, JDK 17): 단위 테스트 42개 통과 · `lintDebug` 에러 0 · 디버그 APK 빌드 성공(아티팩트 약 13MB).
+- `Secret Scan`: gitleaks 8.30.1, 전체 이력 16커밋 스캔, 유출 0 · 금지 파일 0.
+- `CodeQL`(java-kotlin, security-and-quality): 보안 알림 0, 품질 note 2(사용 중단 API: AlertPlayer.kt, AppViewModel.kt).
+- 로컬 `dev.sh ci`도 같은 태스크로 통과(lint MissingPermission 3건 수정 후, F-017).
+
 ## 2. 에뮬레이터 시나리오
 | # | 시나리오 | 구분 | 결과 | 증거 |
 |---|---|---|---|---|
