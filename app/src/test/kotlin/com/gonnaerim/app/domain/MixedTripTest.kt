@@ -93,7 +93,7 @@ class MixedTripTest {
         listOf(0.3 to 300, 0.9 to 420, 1.4 to 520, 1.8 to 600).forEach { (km, s) ->
             r.engine.onFix(fixAt(eastOfX(km), s)); r.at(t0 + s * 1000L + 500)
         }
-        assertEquals(listOf("2:PREPARE", "2:ARRIVE", "3:PREPARE", "3:ARRIVE"), r.rung)
+        assertEquals(listOf("2:ARRIVE", "3:PREPARE", "3:ARRIVE"), r.rung)
     }
 
     @Test fun `short bus leg after subway skips the early prepare alert`() {
@@ -104,7 +104,7 @@ class MixedTripTest {
         // 지하철 구간에서는 버스 목적지가 직선 600m 안이어도 미리 울리지 않는다
         assertFalse(r.rung.any { it.startsWith("3:") })
         listOf(0.2 to 260, 0.45 to 330).forEach { (km, s) -> r.engine.onFix(fixAt(eastOfX(km), s)); r.at(t0 + s * 1000L + 500) }
-        assertEquals(listOf("2:PREPARE", "2:ARRIVE", "3:ARRIVE"), r.rung)
+        assertEquals(listOf("2:ARRIVE", "3:ARRIVE"), r.rung)
     }
 
     @Test fun `signal lost at the station after a bus leg switches to time estimate`() {

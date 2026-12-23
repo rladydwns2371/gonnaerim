@@ -24,11 +24,12 @@ for i in range(len(pts) - 1):
     if gap and a[2] == gap[1]: in_gap = False
     L = dist(a, b); n = max(1, int(L / (speed * step)))
     for j in range(n):
+        t0 = time.monotonic()
         r = j / n
         lat = a[0] + (b[0] - a[0]) * r; lon = a[1] + (b[1] - a[1]) * r
         if not in_gap:
             subprocess.run([A, "emu", "geo", "fix", f"{lon:.6f}", f"{lat:.6f}"], capture_output=True)
         print(f"{'GAP ' if in_gap else ''}{a[2]}->{b[2]} {r:.2f}", flush=True)
-        time.sleep(step)
+        time.sleep(max(0.0, step - (time.monotonic() - t0)))  # adb 호출 시간을 빼서 실제 속도를 맞춘다
 subprocess.run([A, "emu", "geo", "fix", f"{pts[-1][1]:.6f}", f"{pts[-1][0]:.6f}"], capture_output=True)
 print("arrived", pts[-1][2], flush=True)

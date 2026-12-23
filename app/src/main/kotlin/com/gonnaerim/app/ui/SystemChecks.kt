@@ -4,18 +4,17 @@ import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.gonnaerim.app.R
 import com.gonnaerim.app.location.hasLocationPermission
+import com.gonnaerim.app.location.hasPreciseLocation
 import com.gonnaerim.app.notify.AlertPlayer
-import com.gonnaerim.app.notify.NotificationChannels
 import com.gonnaerim.app.notify.TripNotifications
+import com.gonnaerim.app.service.Ringing
+import com.gonnaerim.app.service.TripStatusHolder
 
 /** 알림이 실제로 오기 위한 시스템 조건 점검. */
 data class Reliability(
@@ -24,6 +23,10 @@ data class Reliability(
     /** null = 이 Android 버전에는 해당 없음 */
     val liveUpdates: Boolean?,
     val batteryUnrestricted: Boolean,
+    /** 대략적인 위치만 허용한 상태(오차 1~3km라 하차 시점을 맞추기 어렵다) */
+    val approximateOnly: Boolean = false,
+    /** 알람 볼륨이 0이면 내릴 때 소리가 나지 않는다 */
+    val alarmMuted: Boolean = false,
 )
 
 object SystemChecks {
@@ -35,6 +38,8 @@ object SystemChecks {
             notifications = NotificationManagerCompat.from(context).areNotificationsEnabled(),
             liveUpdates = if (Build.VERSION.SDK_INT >= 36) nm.canPostPromotedNotifications() else null,
             batteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName),
+            approximateOnly = context.hasLocationPermission() && !context.hasPreciseLocation(),
+            alarmMuted = context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0,
         )
     }
 
@@ -55,22 +60,32 @@ object SystemChecks {
             .onFailure { context.openAppSettings() }
     }
 
-    /** 테스트 알림: 실제 도착 알림과 같은 채널·진동·알람음(3초). */
+    private var testPlayer: AlertPlayer? = null
+
+    /** 미리 들어 보기: 실제 내릴 때 알림과 같은 화면·소리·진동, 끄는 방법도 같다(최대 10초). */
     // 알림 권한이 없으면 notify가 무시되거나 SecurityException을 던진다 → runCatching으로 받는다.
     @SuppressLint("MissingPermission")
-    fun sendTestAlert(context: Context, sound: Boolean) {
-        val n = NotificationCompat.Builder(context, NotificationChannels.ALERT)
-            .setSmallIcon(R.drawable.ic_stat_gonnaerim)
-            .setContentTitle("테스트 알림이에요")
-            .setContentText("이 알림이 보이고 진동이 울렸다면 하차 알림도 제대로 와요.")
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setAutoCancel(true)
-            .build()
-        runCatching { NotificationManagerCompat.from(context).notify(TripNotifications.ALERT_ID, n) }
-        val player = AlertPlayer(context.applicationContext)
-        player.arrive(null, sound = sound, speak = false)
-        Handler(Looper.getMainLooper()).postDelayed({ player.release() }, 3_000)
+    fun startTestAlert(context: Context, sound: Boolean) {
+        stopTestAlert()
+        val r = Ringing(-1, "내릴 때 이렇게 알려드려요", "화면을 누르거나 볼륨 버튼을 누르면 꺼져요.")
+        TripStatusHolder.publishRinging(r)
+        runCatching { NotificationManagerCompat.from(context).notify(TripNotifications.ALERT_ID, TripNotifications.alert(context, r)) }
+        testPlayer = AlertPlayer(context.applicationContext).apply {
+            onStopped = { stopTestAlert() }
+            ring(null, sound = sound, speak = false, maxMs = 10_000)
+        }
+        appContext = context.applicationContext
+    }
+
+    @SuppressLint("StaticFieldLeak") // applicationContext만 담는다
+    private var appContext: Context? = null
+
+    fun stopTestAlert() {
+        val p = testPlayer ?: return
+        testPlayer = null
+        p.release()
+        TripStatusHolder.publishRinging(null)
+        appContext?.let { NotificationManagerCompat.from(it).cancel(TripNotifications.ALERT_ID) }
     }
 
     val manufacturerTip: String

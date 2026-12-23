@@ -7,7 +7,6 @@ package com.gonnaerim.app.domain.metrics
 object EventPrivacy {
     private val YES_NO = setOf("true", "false")
     val ALLOWED: Map<String, Map<String, Set<String>>> = mapOf(
-        "onboarding_complete" to emptyMap(),
         "trip_start" to mapOf(
             "mode" to setOf("subway", "point", "mixed"),
             "legs" to setOf("1", "2", "3+"),

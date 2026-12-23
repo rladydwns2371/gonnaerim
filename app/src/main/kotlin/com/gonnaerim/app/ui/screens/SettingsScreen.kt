@@ -7,9 +7,11 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +47,8 @@ import com.gonnaerim.app.R
 import com.gonnaerim.app.data.UserSettings
 import com.gonnaerim.app.domain.metrics.AppEvent
 import com.gonnaerim.app.metrics.Telemetry
+import com.gonnaerim.app.notify.TripFormat
+import com.gonnaerim.app.service.TripLog
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
 import com.gonnaerim.app.ui.Card
@@ -56,7 +60,7 @@ import com.gonnaerim.app.ui.openAppSettings
 import com.gonnaerim.app.ui.theme.extra
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit, onAskLocation: () -> Unit, onAskNotifications: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -71,47 +75,60 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit)
             Text("설정", style = MaterialTheme.typography.titleLarge)
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
+            SectionLabel("미리 알림 (짧은 진동)")
+            Segmented(listOf(0, 1, 2, 3), a.earlyStops, { if (it == 0) "끄기" else "${it}역 전" }, { vm.updateAlerts(a.copy(earlyStops = it)) })
+            Text(if (a.earlyStops == 0) "내릴 때 한 번만 알려드려요" else "버스는 ${TripFormat.distance(a.earlyMeters)} 전에 알려드려요",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
+
+            SectionLabel("내릴 때 알림 (끌 때까지)")
+            Card {
+                Column {
+                    SwitchRow("알람 소리", "무음 모드에서도 울려요. 끄면 진동만 와요", a.alarmSound) { vm.updateAlerts(a.copy(alarmSound = it)) }
+                    HorizontalDivider(color = MaterialTheme.extra.hairline)
+                    SwitchRow("더 일찍 울리기", "짐이 많거나 천천히 내릴 때. 지하철은 앞 역에 들어설 때부터 울려요", a.roomy) { vm.updateAlerts(a.copy(roomy = it)) }
+                    HorizontalDivider(color = MaterialTheme.extra.hairline)
+                    SwitchRow("이어폰 음성 안내", "이어폰을 끼고 있으면 내릴 역을 말해 드려요", a.speak) { vm.updateAlerts(a.copy(speak = it)) }
+                    HorizontalDivider(color = MaterialTheme.extra.hairline)
+                    LinkRow("어떻게 울리는지 미리 보기") { SystemChecks.startTestAlert(context, a.alarmSound) }
+                }
+            }
+
             SectionLabel("알림이 제대로 오나요?")
             Card {
                 Column {
-                    CheckRow("위치 권한", checks.location, if (checks.location) "이동 중에만 사용" else "꺼짐 — 진행 상황을 알 수 없어요") { context.openAppSettings() }
+                    CheckRow("위치", checks.location && !checks.approximateOnly, when {
+                        !checks.location -> "꺼짐 · 내릴 때를 알 수 없어요"
+                        checks.approximateOnly -> "대략적인 위치만 허용됨 · 정확한 위치가 필요해요"
+                        else -> "이동 중에만 사용"
+                    }, onAskLocation)
                     HorizontalDivider(color = MaterialTheme.extra.hairline)
-                    CheckRow("알림 권한", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 — 하차 알림이 오지 않아요") { SystemChecks.openNotificationSettings(context) }
+                    CheckRow("알림", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 · 소리와 진동만 와요", onAskNotifications)
+                    if (checks.alarmMuted && a.alarmSound) {
+                        HorizontalDivider(color = MaterialTheme.extra.hairline)
+                        CheckRow("알람 볼륨", false, "0이에요 · 소리가 나지 않아요") { openSafely(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
+                    }
                     checks.liveUpdates?.let { live ->
                         HorizontalDivider(color = MaterialTheme.extra.hairline)
-                        CheckRow("상단 표시줄 실시간 정보", live, if (live) "상태 표시줄에 남은 역이 보여요" else "꺼짐 — 알림 창에서만 보여요") { SystemChecks.openLiveUpdateSettings(context) }
+                        CheckRow("상단 표시줄 실시간 정보", live, if (live) "상태 표시줄에 남은 역이 보여요" else "꺼짐 · 알림 창에서만 보여요") { SystemChecks.openLiveUpdateSettings(context) }
                     }
                     HorizontalDivider(color = MaterialTheme.extra.hairline)
-                    CheckRow("배터리 최적화 예외", checks.batteryUnrestricted, if (checks.batteryUnrestricted) "화면이 꺼져도 안정적" else "권장 — 일부 기기에서 알림이 늦을 수 있어요") { SystemChecks.openBatterySettings(context) }
+                    CheckRow("배터리 최적화 예외", checks.batteryUnrestricted, if (checks.batteryUnrestricted) "화면이 꺼져도 안정적" else "알림이 늦거나 끊겼다면 켜 주세요") { SystemChecks.openBatterySettings(context) }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Tip(SystemChecks.manufacturerTip)
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { SystemChecks.sendTestAlert(context, a.alarmSound) }) {
-                Text("테스트 알림 보내기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
-
-            SectionLabel("지하철 알림 시점")
-            Segmented(listOf(1, 2, 3), a.stopsBefore, { "${it}역 전" }, { vm.updateAlerts(a.copy(stopsBefore = it)) })
-            SectionLabel("버스·장소 알림 시점")
-            Segmented(listOf(2, 3, 5), a.minutesBefore, { "${it}분 전" }, { vm.updateAlerts(a.copy(minutesBefore = it)) })
-
-            SectionLabel("소리와 음성")
-            Card {
-                Column {
-                    SwitchRow("도착 알람음", "무음·진동 모드에서도 알람 소리로 깨워요", a.alarmSound) { vm.updateAlerts(a.copy(alarmSound = it)) }
-                    HorizontalDivider(color = MaterialTheme.extra.hairline)
-                    SwitchRow("이어폰 음성 안내", "이어폰이 연결돼 있으면 \"다음 역에서 내려요\"라고 말해 드려요", a.speak) { vm.updateAlerts(a.copy(speak = it)) }
-                }
-            }
+            if (!checks.batteryUnrestricted) { Spacer(Modifier.height(8.dp)); Tip(SystemChecks.manufacturerTip) }
 
             SectionLabel("개인정보와 데이터")
             Card {
                 Column {
                     LinkRow("개인정보 처리방침") { showPrivacy = !showPrivacy }
                     HorizontalDivider(color = MaterialTheme.extra.hairline)
-                    LinkRow("최근 기록 지우기") { vm.clearRecents() }
+                    LinkRow("고정하지 않은 길과 기록 지우기") { vm.clearRecents() }
+                    HorizontalDivider(color = MaterialTheme.extra.hairline)
+                    SwitchRow("알림 정확도 기록", "알림이 언제·왜 울렸는지 이 휴대폰에만 남겨요(다음 이동부터)", settings.diagnostics) { vm.setDiagnostics(it) }
+                    if (settings.diagnostics) {
+                        HorizontalDivider(color = MaterialTheme.extra.hairline)
+                        LinkRow("기록 공유하기") { shareLog(context) }
+                    }
                 }
             }
             if (showPrivacy) { Spacer(Modifier.height(8.dp)); Tip(PRIVACY_SUMMARY) }
@@ -143,7 +160,8 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit)
 
 const val PRIVACY_SUMMARY = "곧내림은 사용자가 이동을 시작한 동안에만 위치를 사용하고, 위치는 이 기기 안에서 남은 거리 계산에만 쓰입니다. " +
     "위치·검색어·이동 기록을 서버로 보내지 않으며 계정도 없습니다. 장소·주소 검색은 기기의 기본 지오코딩 서비스(Google)를 통해 처리됩니다. " +
-    "즐겨찾기와 최근 기록은 이 기기에만 저장되고 앱을 지우면 함께 삭제됩니다."
+    "저장된 길과 이용 시각은 추천에만 쓰이고, 이 기기에만 저장되며 앱을 지우면 함께 삭제됩니다. " +
+    "알림 정확도 기록을 켜면 역 이름과 알림 시각이 이 기기에 남고, 직접 공유할 때만 밖으로 나갑니다."
 
 @Composable
 private fun CheckRow(title: String, ok: Boolean, sub: String, onFix: () -> Unit) {
@@ -159,11 +177,12 @@ private fun CheckRow(title: String, ok: Boolean, sub: String, onFix: () -> Unit)
 
 @Composable
 private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
         }
+        Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null)
     }
 }
@@ -173,6 +192,14 @@ private fun LinkRow(title: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.titleMedium)
     }
+}
+
+/** 기록은 사용자가 직접 고른 앱으로만 나간다. 역·장소 이름과 시각이 들어 있다. */
+private fun shareLog(context: Context) {
+    val text = TripLog.read(context)
+    if (text.isBlank()) { Toast.makeText(context, "아직 기록이 없어요", Toast.LENGTH_SHORT).show(); return }
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "곧내림 ${BuildConfig.VERSION_NAME} · ${Build.MODEL}\n$text")
+    openSafely(context, Intent.createChooser(send, "기록 공유하기"))
 }
 
 /** 메일 앱으로 의견 보내기. 위치·이동 기록은 넣지 않고 앱·기기 정보만 미리 채운다. */

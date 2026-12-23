@@ -3,6 +3,7 @@ package com.gonnaerim.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,8 +23,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,14 +39,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gonnaerim.app.domain.ProgressEngine
 import com.gonnaerim.app.domain.StopKind
 import com.gonnaerim.app.domain.TripMode
@@ -52,95 +56,75 @@ import com.gonnaerim.app.service.TripStatus
 import com.gonnaerim.app.ui.ConfidencePill
 import com.gonnaerim.app.ui.MiniMap
 import com.gonnaerim.app.ui.PrimaryButton
-import com.gonnaerim.app.ui.RouteProgressBar
+import com.gonnaerim.app.ui.Tip
+import com.gonnaerim.app.ui.VehicleTrack
 import com.gonnaerim.app.ui.theme.extra
-import kotlin.math.ceil
 
 @Composable
-fun TripScreen(status: TripStatus, lineColorOf: (String?) -> Color, onStop: () -> Unit, onAnchor: (Int) -> Unit, onOpenMap: () -> Unit) {
+fun TripScreen(
+    status: TripStatus, notice: String?, lineColorOf: (String?) -> Color,
+    onStop: () -> Unit, onAnchor: (Int) -> Unit, onDeparted: () -> Unit, onOpenMap: () -> Unit,
+) {
     val plan = status.plan
     val p = status.progress
-    val arrived = status.arrivedAtMs != null || p.arrived
+    val arrived = p.arrived
     var confirmStop by remember { mutableStateOf(false) }
     var anchorCandidate by remember { mutableStateOf<Int?>(null) }
     val brand = MaterialTheme.colorScheme.primary
-
-    val (segments, markers) = remember(plan, lineColorOf) { // 노선 데이터가 늦게 로드돼도 색 반영
-        val total = plan.totalMeters.coerceAtLeast(1.0)
-        val segs = mutableListOf<Pair<Float, Color>>(); val marks = mutableListOf<Float>()
-        var start = 0.0
-        for (i in plan.legEnds) {
-            val s = plan.stops[i]
-            segs += ((s.cumMeters - start) / total).toFloat() to (if (plan.segmentIsFree(i - 1)) brand else lineColorOf(s.lineId))
-            if (i != plan.stops.lastIndex) marks += (s.cumMeters / total).toFloat()
-            start = s.cumMeters
-        }
-        segs to marks
-    }
     val mixed = plan.mode == TripMode.MIXED
     val target = plan.stops[p.legTargetIndex]
     val showStops = plan.mode != TripMode.POINT
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val header = when {
-                arrived -> "이동 완료 · 3분 뒤 자동으로 끝나요"
-                plan.mode == TripMode.SUBWAY -> "지하철로 이동 중"
-                mixed && p.onFreeLeg -> "버스·도보 구간 이동 중"
-                mixed -> "지하철 구간 이동 중"
-                else -> "이동 중"
-            }
-            Text(header, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.extra.muted, modifier = Modifier.weight(1f))
-            TextButton(onClick = { if (arrived) onStop() else confirmStop = true }) { Text("종료", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted) }
-        }
-
         Column(Modifier.padding(horizontal = 20.dp)) {
+            Spacer(Modifier.height(20.dp))
             Text((if (mixed && !arrived) target.name else plan.destination.name) + if (arrived) "" else "까지", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(4.dp))
             if (arrived) {
-                Text("도착했어요", style = MaterialTheme.typography.displayLarge, color = brand,
+                Text("도착했어요", style = MaterialTheme.typography.displayLarge.copy(fontSize = 52.sp), color = brand,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive })
             } else {
+                // 지하철은 남은 역, 버스 등은 남은 거리: 확실히 아는 것을 크게, 예상 시간은 작게
                 val (big, unit) = when {
-                    plan.mode == TripMode.SUBWAY -> "${p.stopsRemaining}" to "역 남음"
-                    mixed && !p.onFreeLeg -> "${TripFormat.legStopsLeft(p)}" to "역 남음"
-                    else -> {
-                        val m = ceil((if (mixed) p.legTargetSeconds else p.remainingSeconds) / 60).toInt().coerceAtLeast(1)
-                        "$m" to "분 남음"
-                    }
+                    p.onFreeLeg -> TripFormat.distance(p.legTargetMeters) to "남음"
+                    TripFormat.legStopsLeft(p) <= 0 -> "곧" to "내려요"
+                    else -> "${TripFormat.legStopsLeft(p)}" to "역 남음"
                 }
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = "$big$unit"; liveRegion = LiveRegionMode.Polite
+                    contentDescription = "$big $unit"; liveRegion = LiveRegionMode.Polite
                 }) {
                     Text(big, style = MaterialTheme.typography.displayLarge)
                     Spacer(Modifier.width(6.dp))
                     Text(unit, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 12.dp))
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            RouteProgressBar(if (arrived) 1f else p.fraction.toFloat(), segments, markers)
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!arrived) ConfidencePill(p.confidence, p.awaitingFirstFix)
-                Spacer(Modifier.weight(1f))
-                Text("${if (arrived) 100 else (p.fraction * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
-            }
-            Spacer(Modifier.height(10.dp))
-            if (!arrived) {
-                Text(TripFormat.detail(plan, p, status.updatedAtMs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (plan.mode == TripMode.POINT || p.onFreeLeg) Text("남은 거리 ${TripFormat.distance(p.legTargetMeters)} · 직선거리 기준", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Spacer(Modifier.height(8.dp))
+            VehicleTrack(plan, p, status.moving, lineColorOf)
             Spacer(Modifier.height(14.dp))
-            MiniMap(
-                plan = plan, current = status.currentPoint, isEstimate = status.currentIsEstimate, accuracyM = status.fixAccuracyM,
-                passedIndex = if (arrived) plan.stops.lastIndex else p.segment, lineColorOf = lineColorOf,
-                modifier = Modifier.fillMaxWidth().height(if (showStops) 170.dp else 260.dp),
-                description = "경로 약도. ${if (status.currentIsEstimate) "추정 위치" else "현재 위치"}가 표시돼 있어요",
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (status.currentIsEstimate) "약도 · 빈 점은 추정 위치예요" else "약도 · 실제 지도와 모양이 달라요",
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.extra.muted, modifier = Modifier.weight(1f))
-                TextButton(onClick = onOpenMap) { Text("지도 앱에서 보기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+            if (!arrived) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ConfidencePill(p.confidence, p.awaitingFirstFix)
+                    Spacer(Modifier.width(10.dp))
+                    Text(TripFormat.detail(plan, p, status.updatedAtMs), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (p.beforeDeparture) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onDeparted, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(18.dp)) {
+                        Text("방금 탔어요", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Text("누르지 않아도 움직이면 알아서 시작해요. 지하에서 타면 눌러 주세요, 더 정확해져요.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 6.dp))
+                }
+                notice?.let { Spacer(Modifier.height(12.dp)); Tip(it) }
+            }
+            if (!showStops) {
+                Spacer(Modifier.height(16.dp))
+                MiniMap(
+                    plan = plan, current = status.currentPoint, isEstimate = status.currentIsEstimate, accuracyM = status.fixAccuracyM,
+                    passedIndex = if (arrived) plan.stops.lastIndex else p.segment, lineColorOf = lineColorOf,
+                    modifier = Modifier.fillMaxWidth().height(240.dp),
+                    description = "경로 약도. ${if (status.currentIsEstimate) "추정 위치" else "현재 위치"}가 표시돼 있어요",
+                )
             }
         }
 
@@ -166,12 +150,15 @@ fun TripScreen(status: TripStatus, lineColorOf: (String?) -> Color, onStop: () -
             Spacer(Modifier.weight(1f))
         }
 
-        Box(Modifier.padding(20.dp)) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp)) {
             if (arrived) PrimaryButton("이동 마치기", onClick = onStop)
-            else Text(
-                "알림 창과 잠금 화면에서도 진행 상황을 볼 수 있어요. 앱을 닫아도 계속 알려드려요.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted,
-            )
+            else {
+                Text("앱을 닫아도 계속 알려드려요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = onOpenMap, modifier = Modifier.heightIn(min = 48.dp)) { Text("지도 앱에서 보기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface) }
+                    TextButton(onClick = { confirmStop = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text("이동 종료", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted) }
+                }
+            }
         }
     }
 
@@ -236,4 +223,3 @@ private fun StopRow(name: String, kind: StopKind, passed: Boolean, current: Bool
         }
     }
 }
-

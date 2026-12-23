@@ -11,10 +11,6 @@ import com.gonnaerim.app.domain.TripMode
 sealed class AppEvent(val name: String) {
     abstract val params: Map<String, String>
 
-    data object OnboardingComplete : AppEvent("onboarding_complete") {
-        override val params: Map<String, String> = emptyMap()
-    }
-
     data class TripStart(val mode: TripMode, val legs: Int, val stops: Int, val from: StartSource) : AppEvent("trip_start") {
         override val params get() = mapOf("mode" to mode.key(), "legs" to Buckets.legs(legs), "stops" to Buckets.stops(stops), "from" to from.key)
     }

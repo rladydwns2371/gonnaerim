@@ -3,6 +3,7 @@ package com.gonnaerim.app.data
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -22,64 +23,79 @@ val AppJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 /** 설정·즐겨찾기·최근 목적지(DataStore). */
 class PrefsStore(private val context: Context) {
     private object K {
-        val stopsBefore = intPreferencesKey("stops_before")
-        val minutesBefore = intPreferencesKey("minutes_before")
+        // 알림 기준을 바꾸면서(D-023) 새 키를 쓴다: 이전 "1역 전/3분 전" 값은 뜻이 달라 이어받지 않는다
+        val earlyStops = intPreferencesKey("early_stops")
+        val roomy = booleanPreferencesKey("roomy")
         val alarmSound = booleanPreferencesKey("alarm_sound")
         val speak = booleanPreferencesKey("speak")
-        val onboarding = booleanPreferencesKey("onboarding_done")
-        val favorites = stringPreferencesKey("favorites")
-        val recents = stringPreferencesKey("recents")
+        val diagnostics = booleanPreferencesKey("diagnostics")
+        val routes = stringPreferencesKey("routes")
+        val legacyFavorites = stringPreferencesKey("favorites")
+        val legacyRecents = stringPreferencesKey("recents")
     }
 
-    private val listSer = ListSerializer(SavedTrip.serializer())
+    private val routeSer = ListSerializer(SavedRoute.serializer())
+    private val legacySer = ListSerializer(SavedTrip.serializer())
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { p ->
+        val d = AlertSettings()
         UserSettings(
             alerts = AlertSettings(
-                stopsBefore = p[K.stopsBefore] ?: 1,
-                minutesBefore = p[K.minutesBefore] ?: 3,
-                alarmSound = p[K.alarmSound] ?: true,
-                speak = p[K.speak] ?: true,
+                earlyStops = p[K.earlyStops] ?: d.earlyStops,
+                roomy = p[K.roomy] ?: d.roomy,
+                alarmSound = p[K.alarmSound] ?: d.alarmSound,
+                speak = p[K.speak] ?: d.speak,
             ),
-            onboardingDone = p[K.onboarding] ?: false,
+            diagnostics = p[K.diagnostics] ?: false,
         )
     }
 
-    val favorites: Flow<List<SavedTrip>> = context.dataStore.data.map { decode(it[K.favorites]) }
-    val recents: Flow<List<SavedTrip>> = context.dataStore.data.map { decode(it[K.recents]) }
+    val routes: Flow<List<SavedRoute>> = context.dataStore.data.map(::readRoutes)
 
-    private fun decode(s: String?): List<SavedTrip> =
-        if (s.isNullOrBlank()) emptyList() else runCatching { AppJson.decodeFromString(listSer, s) }.getOrDefault(emptyList())
+    /** 아직 옮기지 않았으면 이전 형식(즐겨찾기·최근)을 읽어 합친다. 다음 저장 때 새 형식으로 굳는다. */
+    private fun readRoutes(p: Preferences): List<SavedRoute> {
+        p[K.routes]?.let { s -> return runCatching { AppJson.decodeFromString(routeSer, s) }.getOrDefault(emptyList()) }
+        fun legacy(s: String?) = if (s.isNullOrBlank()) emptyList() else runCatching { AppJson.decodeFromString(legacySer, s) }.getOrDefault(emptyList())
+        return (legacy(p[K.legacyFavorites]).mapNotNull { SavedRoute.fromLegacy(it, pinned = true) } +
+            legacy(p[K.legacyRecents]).mapNotNull { SavedRoute.fromLegacy(it, pinned = false) }).distinctBy { it.key }
+    }
+
+    private suspend fun editRoutes(f: (List<SavedRoute>) -> List<SavedRoute>) = context.dataStore.edit { p ->
+        val list = f(readRoutes(p))
+        val (pinned, recent) = list.partition { it.pinned }
+        p[K.routes] = AppJson.encodeToString(routeSer, pinned.take(MAX_PINNED) + recent.sortedByDescending { it.lastUsedMs }.take(MAX_RECENTS))
+        p.remove(K.legacyFavorites); p.remove(K.legacyRecents)
+    }
 
     suspend fun updateAlerts(a: AlertSettings) = context.dataStore.edit {
-        it[K.stopsBefore] = a.stopsBefore
-        it[K.minutesBefore] = a.minutesBefore
+        it[K.earlyStops] = a.earlyStops
+        it[K.roomy] = a.roomy
         it[K.alarmSound] = a.alarmSound
         it[K.speak] = a.speak
     }
 
-    suspend fun setOnboardingDone() = context.dataStore.edit { it[K.onboarding] = true }
+    suspend fun setDiagnostics(on: Boolean) = context.dataStore.edit { it[K.diagnostics] = on }
 
-    suspend fun toggleFavorite(t: SavedTrip) = context.dataStore.edit { p ->
-        val list = decode(p[K.favorites])
-        val exists = list.any { it.routeKey == t.routeKey }
-        val next = if (exists) list.filterNot { it.routeKey == t.routeKey } else (list + t).takeLast(MAX_FAVORITES)
-        p[K.favorites] = AppJson.encodeToString(listSer, next)
+    /** 이용한 길을 기록한다. 이미 있으면 이름·고정은 그대로 두고 이용 시각만 더한다. */
+    suspend fun recordUse(r: SavedRoute, nowMs: Long) = editRoutes { list ->
+        val old = list.firstOrNull { it.key == r.key }
+        val used = (old ?: r).let { it.copy(kind = r.kind, uses = (it.uses + nowMs).takeLast(SavedRoute.MAX_USES)) }
+        if (old == null) list + used else list.map { if (it.id == old.id) used else it }
     }
 
-    suspend fun removeFavorite(id: String) = context.dataStore.edit { p ->
-        p[K.favorites] = AppJson.encodeToString(listSer, decode(p[K.favorites]).filterNot { it.id == id })
+    /** 이름을 붙이면 자동으로 고정된다. 빈 이름이면 이름만 지운다. */
+    suspend fun rename(id: String, name: String) = editRoutes { list ->
+        list.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { null }, pinned = it.pinned || name.isNotBlank()) else it }
     }
 
-    suspend fun addRecent(t: SavedTrip) = context.dataStore.edit { p ->
-        val list = decode(p[K.recents]).filterNot { it.routeKey == t.routeKey }
-        p[K.recents] = AppJson.encodeToString(listSer, (listOf(t) + list).take(MAX_RECENTS))
-    }
+    suspend fun setPinned(id: String, pinned: Boolean) = editRoutes { list -> list.map { if (it.id == id) it.copy(pinned = pinned) else it } }
 
-    suspend fun clearRecents() = context.dataStore.edit { it.remove(K.recents) }
+    suspend fun removeRoute(id: String) = editRoutes { list -> list.filterNot { it.id == id } }
+
+    suspend fun clearRecents() = editRoutes { list -> list.filter { it.pinned } }
 
     companion object {
-        const val MAX_FAVORITES = 12
+        const val MAX_PINNED = 12
         const val MAX_RECENTS = 8
     }
 }
