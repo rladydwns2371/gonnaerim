@@ -11,13 +11,14 @@
 |---|---|---|---|---|
 | ![](docs/screenshots/10_trip_mid.png) | ![](docs/screenshots/11_notification_shade.png) | ![](docs/screenshots/14_plan_transfer.png) | ![](docs/screenshots/27_trip_mixed_bus.png) | ![](docs/screenshots/13_arrived.png) |
 
-> 스크린샷은 에뮬레이터 + 가짜 GPS 시뮬레이션입니다. 실제 탑승 테스트는 아직 하지 않았습니다([FIELD_TEST](docs/FIELD_TEST.md)).
+> 스크린샷은 에뮬레이터 + 가짜 GPS 시뮬레이션입니다. 0.1.0 화면이라 지금과 다릅니다. 1차 실사용 테스트 뒤 고친 내용은 [FIELD_FEEDBACK_1](docs/FIELD_FEEDBACK_1.md)에 있습니다.
 
 ## 무엇을 하나요
 - **오프라인 지하철 경로** — 수도권·부산 등 38개 노선·980역(OSM에서 추출해 번들, 110KB). 환승 비용을 넣은 다익스트라 경로, 초성 검색.
 - **진행 알림** — 남은 역·시간·진행률을 Android 16 Live Update(ProgressStyle)로, 이전 버전은 진행 막대로.
-- **도착 알람** — N역/N분 전 준비 알림 + 도착 알람(무음 모드에서도 `USAGE_ALARM`으로 최대 30초), 환승역 알림.
-- **지하 구간 추정** — GPS가 끊기면 마지막 기준점에서 시간으로 추정하고 "추정"이라고 표시, 알림은 60초 일찍. 역을 눌러 바로잡을 수 있음.
+- **한 번에 출발** — 매일 가는 길은 홈에서 한 번. 새 목적지는 고르기만 하면 환승까지 기기 안에서 계산.
+- **하차 알람** — 2역 전 짧은 진동 + 앞 역을 떠난 직후 끌 때까지 울림(무음 모드에서도). 누르거나 볼륨 버튼 한 번으로 끔.
+- **지하 구간 추정** — GPS가 끊기면 마지막 기준점에서 시간으로 추정하고 "추정"이라고 표시, 불확실한 만큼 일찍 알림. 역을 눌러 바로잡을 수 있음.
 - **지하철 + 버스·도보 이어 가기** — 지하철 구간은 역 기준, 버스·도보 구간은 좌표(직선거리) 기준으로 한 이동에 이어 붙임.
 - **복구** — 프로세스가 죽어도 저장된 엔진 상태로 이어서 진행, 같은 알림을 두 번 보내지 않음.
 
@@ -28,7 +29,7 @@
 | SDK | min 26 / target 36 |
 | 위치 | Fused Location → 없으면 LocationManager, 사용자가 시작한 Foreground Service(type=location)에서만 |
 | 저장 | DataStore(설정·즐겨찾기), AtomicFile JSON(진행 중 이동) |
-| 테스트 | 순수 Kotlin `domain/` 단위 테스트 42개 + 에뮬레이터 GPS 시뮬레이션 시나리오 18개 |
+| 테스트 | 순수 Kotlin `domain/` 단위 테스트 88개 + 에뮬레이터 GPS 시뮬레이션([TEST_REPORT](docs/TEST_REPORT.md)) |
 
 ```
 app/src/main/kotlin/com/gonnaerim/app/

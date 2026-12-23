@@ -5,7 +5,6 @@
 ## 이벤트
 | 이벤트 | 언제 | 매개변수(허용 값) | KPI |
 |---|---|---|---|
-| `onboarding_complete` | 온보딩 끝 | 없음 | 활성화율 |
 | `trip_start` | 이동 시작 | mode(subway/point/mixed), legs(1/2/3+, 환승 포함 구간 수), stops(1-3/4-7/8-15/16+), from(new/favorite/recent) | 핵심 기능 이용률 |
 | `alert_fired` | 준비·하차·환승 알림 1회 | kind(prepare/arrive), target(transfer/destination), leg(rail/free), source(gps/estimated) | **K7**(arrive+destination), 추정 비율 |
 | `trip_end` | 이동 종료 | reason(manual/auto_arrived/time_limit), duration(0-10/10-20/20-40/40-60/60+), reached(true/false) | 완주율, 중도 종료율 |
