@@ -51,6 +51,22 @@ jobs:
         with:
           cache-read-only: true
 
+      # CodeQL 의 Kotlin 추출기는 지원 상한이 있다(2026-12 기준 2.4.30 미만). 앱이 더 새 Kotlin 을 쓰면
+      # 이 잡의 체크아웃에서만 지원되는 최신 버전으로 내려 분석한다 — 앱 빌드·릴리스는 그대로.
+      # CodeQL 이 따라오면(로그에 "pinned" 가 안 뜨거나 상한을 올려도 될 때) KOTLIN_MAX 를 올리거나 이 단계를 지운다.
+      - name: Pin Kotlin to a CodeQL-supported version
+        env:
+          KOTLIN_MAX: 2.4.21
+        run: |
+          set -euo pipefail
+          current=$(sed -nE 's/^kotlin = "([^"]+)"/\1/p' gradle/libs.versions.toml)
+          if [ "$(printf '%s\n%s\n' "$current" "$KOTLIN_MAX" | sort -V | tail -1)" != "$KOTLIN_MAX" ]; then
+            sed -i -E "s/^kotlin = \"[^\"]+\"/kotlin = \"${KOTLIN_MAX}\"/" gradle/libs.versions.toml
+            echo "::notice::CodeQL 분석용으로 Kotlin ${current} → ${KOTLIN_MAX} pinned (앱 빌드는 ${current})"
+          else
+            echo "Kotlin ${current}: CodeQL 지원 범위"
+          fi
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
