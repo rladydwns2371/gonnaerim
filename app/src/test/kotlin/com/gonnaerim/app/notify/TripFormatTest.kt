@@ -55,6 +55,14 @@ class TripFormatTest {
         assertEquals("아마 다음 역", TripFormat.hero(transfer, progress(transfer, passed = 3, target = 4, confidence = Confidence.ESTIMATED)).lead)
     }
 
+    @Test fun `버스에서 위치가 끊기면 남은 거리도 약으로 말한다`() {
+        val bus = TripPlan.toPoint("집", TestFixtures.pointNorth(0.0), TestFixtures.pointNorth(5.0))
+        val p = progress(bus, passed = 0, target = 1, confidence = Confidence.ESTIMATED, free = true, targetM = 2_000.0, uncertainty = 30.0)
+        assertEquals("약 2.0km", TripFormat.hero(bus, p).big)
+        assertEquals("집까지 약 2.0km", TripFormat.headline(bus, p))
+        assertEquals("약 800m 남았어요", TripFormat.hero(bus, p.copy(legTargetMeters = 800.0)).lead)
+    }
+
     @Test fun `타기 전에는 한 역 거리여도 하차 준비로 바꾸지 않는다`() {
         val h = TripFormat.hero(transfer, progress(transfer, passed = 1, target = 2, before = true))
         assertFalse(h.near)

@@ -39,6 +39,8 @@ object AlertPolicy {
     const val FREE_FINAL_MAX_M = 1_000.0
     const val FREE_FINAL_SECONDS = 75.0
     const val ROOMY_FACTOR = 1.6
+    /** 버스에서 "아직이에요"를 누르면 이만큼 뒤에 다시 울리도록 되돌린다 */
+    const val POSTPONE_SECONDS = 180.0
     /** 이 거리만큼 더 멀리 있다는 게 확인되면 잘못 울린 알림으로 보고 되돌린다 */
     const val REARM_MARGIN_M = 700.0
 
@@ -101,6 +103,17 @@ object AlertPolicy {
     fun undoFinal(stopIndex: Int, fired: Set<String>): Set<String> =
         fired - AlertEvent.key(stopIndex, AlertType.ARRIVE) - AlertEvent.estimatedKey(stopIndex)
 
+    /** "아직이에요": 추정 위치를 되돌린다. 노선 구간은 한 역 전으로, 좌표 구간은 약 [POSTPONE_SECONDS] 앞으로. */
+    fun postpone(engine: ProgressEngine, stopIndex: Int, nowMs: Long) {
+        if (engine.plan.segmentIsFree(stopIndex - 1))
+            engine.holdBack(stopIndex, finalMeters(engine, stopIndex) + engine.freePace(stopIndex - 1) * POSTPONE_SECONDS, nowMs)
+        else engine.anchorAtStop(stopIndex - 1, nowMs)
+    }
+
+    /** 좌표 구간을 추정으로 갈 때, 불확실한 시간만큼 앞당길 거리. */
+    private fun freeLead(engine: ProgressEngine, p: TripProgress, k: Int): Double =
+        if (p.confidence == Confidence.ESTIMATED) engine.freePace(k - 1) * p.uncertaintySeconds else 0.0
+
     fun reached(stopIndex: Int, fired: Set<String>): Boolean = AlertEvent.reachedKey(stopIndex) in fired
 
     /** 지점 k의 내릴 때 알림이 울리는 남은 거리(m). */
@@ -126,7 +139,7 @@ object AlertPolicy {
             // 그 구간을 지나고 있을 때만(앞 구간에서 직선거리만 가까워 미리 울리는 것 방지). 짧은 구간은 내릴 때 알림만.
             val legMeters = plan.stops[k].cumMeters - plan.stops[k - 1].cumMeters
             legMeters > plan.alerts.earlyMeters * 1.3 && p.segment >= k - 1 && p.confidence != Confidence.WAITING &&
-                plan.stops[k].cumMeters - p.alongMeters <= plan.alerts.earlyMeters
+                plan.stops[k].cumMeters - p.alongMeters <= plan.alerts.earlyMeters + freeLead(engine, p, k)
         } else {
             // 타자마자 '곧 내려요'가 울리면 소음이다: 구간이 N역 이하면 내릴 때 알림만 준다
             val legStart = maxOf(plan.alertStopIndices.lastOrNull { it < k } ?: 0, plan.railRun(k - 1).first)
@@ -143,7 +156,7 @@ object AlertPolicy {
         val left = plan.stops[k].cumMeters - p.alongMeters
         return if (plan.segmentIsFree(k - 1)) {
             val slack = minOf(engine.state.lastAccuracyM?.toDouble() ?: 0.0, 100.0)
-            p.segment >= k - 1 && p.confidence != Confidence.WAITING && left - slack <= finalMeters(engine, k)
+            p.segment >= k - 1 && p.confidence != Confidence.WAITING && left - slack <= finalMeters(engine, k) + freeLead(engine, p, k)
         } else {
             if (p.beforeDeparture || p.segment < plan.railRun(k - 1).first) return false
             val seconds = if (plan.alerts.roomy) RAIL_FINAL_SECONDS_ROOMY else RAIL_FINAL_SECONDS

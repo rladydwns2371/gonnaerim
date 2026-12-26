@@ -256,14 +256,14 @@ class TripService : LifecycleService() {
         if (engine != null) tick(force = true)
     }
 
-    /** 추정이 빨랐다: 한 역 전으로 되돌리고 다시 울릴 수 있게 한다. */
+    /** 추정이 빨랐다: 한 역 전(버스는 몇 분 전)으로 되돌리고 다시 울릴 수 있게 한다. */
     private fun notYet(index: Int) {
         val e = engine
         val t = trip
         stopRinging()
         getSystemService(NotificationManager::class.java).cancel(TripNotifications.ALERT_ID)
         if (e == null || t == null || index !in 1..t.plan.stops.lastIndex) return
-        e.anchorAtStop(index - 1, System.currentTimeMillis())
+        AlertPolicy.postpone(e, index, System.currentTimeMillis())
         trip = t.copy(fired = AlertPolicy.undoFinal(index, t.fired), arrivedAtMs = null)
         log?.add("사용자: 아직이에요(${t.plan.stops[index].name})")
         tick(force = true)

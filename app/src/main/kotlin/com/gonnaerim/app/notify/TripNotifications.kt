@@ -167,12 +167,14 @@ object TripNotifications {
         if (e.type == AlertType.PREPARE) {
             val verb = if (e.isFinal || toFree || byFree) "내려요" else "갈아타요"
             return when {
+                byFree && e.estimated -> "곧 ${name}에서 내려요" to ("위치가 안 잡혀 시간으로 추정했어요. " + (change ?: "안내 방송도 확인해 주세요."))
                 byFree -> "${name}까지 $left" to (change ?: "슬슬 내릴 준비를 해 주세요.")
                 e.estimated -> "곧 ${name}에서 $verb" to (change ?: "위치가 안 잡혀 시간으로 추정했어요. 안내 방송도 확인해 주세요.")
                 else -> "$stops 역 뒤 ${name}에서 $verb".replace(" 역 뒤", "역 뒤") to (change ?: "슬슬 내릴 준비를 해 주세요.")
             }
         }
         return when {
+            byFree && e.estimated -> "곧 $name, 정류장을 확인하세요" to ("위치가 안 잡혀 시간으로 추정했어요. " + (change ?: "맞으면 하차 벨을 눌러 주세요."))
             byFree -> "곧 $name, 내릴 준비하세요" to ("$left 남았어요. " + (change ?: "하차 벨을 눌러 주세요."))
             e.estimated -> "곧 $name, 역 이름을 확인하세요" to ("위치가 안 잡혀 시간으로 추정했어요. " + (change ?: "맞으면 내리세요."))
             e.isFinal || toFree -> "다음은 $name, 내리세요" to (change ?: "문 쪽으로 이동해 주세요.")

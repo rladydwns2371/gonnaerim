@@ -69,7 +69,7 @@ object TripFormat {
         val estimated = p.confidence == Confidence.ESTIMATED && !p.awaitingFirstFix
         val boarding = if (p.beforeDeparture) "${plan.stops[0].name}에서 타면 저절로 시작해요" else null
         if (p.onFreeLeg) {
-            val left = distance(p.legTargetMeters)
+            val left = (if (estimated) "약 " else "") + distance(p.legTargetMeters)
             // 걸어서 역으로 가는 구간은 내릴 준비가 필요 없다
             val near = !p.beforeDeparture && target.kind != StopKind.PASS && p.legTargetMeters <= maxOf(plan.alerts.earlyMeters, NEAR_M)
             return if (near) Hero("$left 남았어요", target.name, "내릴 준비를 해 주세요", true)
@@ -102,7 +102,7 @@ object TripFormat {
     fun headline(plan: TripPlan, p: TripProgress): String {
         if (p.arrived) return "${plan.destination.name} 도착"
         val target = plan.stops[p.legTargetIndex]
-        if (p.onFreeLeg || plan.mode == TripMode.POINT) return "${target.name}까지 ${distance(p.legTargetMeters)}"
+        if (p.onFreeLeg || plan.mode == TripMode.POINT) return "${target.name}까지 ${if (p.confidence == Confidence.ESTIMATED) "약 " else ""}${distance(p.legTargetMeters)}"
         val left = legStopsLeft(p)
         val getOff = getsOff(plan, p.legTargetIndex)
         val next = plan.stops.getOrNull(p.passedIndex + 1)?.name ?: target.name

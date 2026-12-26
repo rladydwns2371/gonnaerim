@@ -1,6 +1,7 @@
 package com.gonnaerim.app.domain
 
 import kotlinx.serialization.Serializable
+import kotlin.math.exp
 import kotlin.math.max
 
 data class LocationFix(
@@ -74,6 +75,10 @@ data class EngineState(
     val jumpLon: Double? = null,
     val jumpMs: Long? = null,
     val jumpMoves: Int = 0,
+    /** 지금 좌표 구간에서 차를 타고 움직이는 것을 본 적이 있는지. 없으면 신호가 끊겨도 앞으로 간다고 보지 않는다. */
+    val ridingFree: Boolean = false,
+    /** 좌표 구간의 끝에 가까워지는 평균 속도(최근 몇 분, 정차·우회 포함). 신호가 끊겼을 때 추정에 쓴다. */
+    val freePaceMps: Double? = null,
 )
 
 /**
@@ -83,7 +88,8 @@ data class EngineState(
  * - 노선 구간(지하철): 위치 신호가 있으면 역 사이 선분에 투영하고, 끊기면 마지막 기준점에서 예상 소요 시간으로 추정한다.
  *   첫 역에서 신호가 끊기면 승강장까지 걷고 기다리는 시간을 더한다(기다리는 동안 열차가 달린다고 보지 않는다).
  *   지하의 부정확한 위치(기지국·와이파이)는 추정이 그 범위를 벗어났을 때만 범위 안으로 끌어오는 데 쓴다.
- * - 좌표 구간(버스·도보 등): 구간 끝 지점까지 직선 거리 기준. 추정은 하지 않고 마지막 위치를 유지한다.
+ * - 좌표 구간(버스·도보 등): 구간 끝 지점까지 직선 거리 기준. 차를 타고 움직이던 중에 끊기면 최근 평균 속도로 추정한다.
+ *   움직이는 것을 본 적이 없으면(타기 전) 마지막 위치에서 기다린다.
  *   단, 다음이 지하철이고 마지막 위치가 역 근처였다면 지하로 들어갔다고 보고 시간 추정으로 넘어간다.
  */
 class ProgressEngine(val plan: TripPlan, initial: EngineState) {
@@ -97,7 +103,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         val s = state
         val seg = plan.segmentAt(s.anchorAlong)
         val free = plan.segmentIsFree(seg)
-        if (fix.accuracyM > (if (free) POINT_MAX_ACCURACY_M else SUBWAY_MAX_ACCURACY_M)) return !free && onCoarseFix(fix, seg)
+        if (fix.accuracyM > (if (free) POINT_MAX_ACCURACY_M else SUBWAY_MAX_ACCURACY_M)) return onCoarseFix(fix, seg)
         val prevPoint = if (s.lastFixLat != null && s.lastFixLon != null) GeoPoint(s.lastFixLat, s.lastFixLon) else null
         var observedSpeed: Double? = null
         var movedBeyondError = false
@@ -152,6 +158,15 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             s.speedEmaMps == null -> speed
             else -> s.speedEmaMps * 0.7 + speed * 0.3
         }
+        // 좌표 구간이 새로 시작되면 '타고 있음'과 평균 속도도 새로 센다
+        val sameFreeLeg = free && plan.segmentAt(along) == seg
+        val pace = if (!sameFreeLeg) null else if (prevPoint == null || s.lastGoodFixMs == null) s.freePaceMps else {
+            val end = stops[seg + 1].point
+            val dt = (fix.timeMs - s.lastGoodFixMs) / 1000.0
+            val closing = (distanceMeters(prevPoint, end) - distanceMeters(fix.point, end)) / dt
+            val old = s.freePaceMps ?: floorPace(seg)
+            old + (closing.coerceIn(-MAX_PLAUSIBLE_SPEED_MPS, MAX_PLAUSIBLE_SPEED_MPS) - old) * (1 - exp(-dt / PACE_WINDOW_S))
+        }
         val jumpedBack = !free && s.lastAdvanceAlong != null && s.lastAdvanceAlong - along > BACKTRACK_TOLERANCE_M
         val baseline = if (jumpedBack) null else s.lastAdvanceAlong
         val departed = s.departed || free || (along >= DEPART_M && (speed ?: 0.0) >= DEPART_SPEED_MPS) ||
@@ -172,6 +187,8 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             speedEmaMps = ema,
             departed = departed,
             backwardFixes = 0,
+            ridingFree = sameFreeLeg && (s.ridingFree || (ema ?: 0.0) >= RIDING_FREE_MPS),
+            freePaceMps = pace,
             jumpLat = null, jumpLon = null, jumpMs = null, jumpMoves = 0,
         )
         return true
@@ -195,22 +212,33 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         state = state.copy(
             anchorAlong = stops[i].cumMeters, anchorTimeMs = nowMs, anchorFromFix = false, departed = true,
             lastAdvanceAlong = stops[i].cumMeters, lastAdvanceMs = nowMs, backwardFixes = 0,
+            ridingFree = false, freePaceMps = null,
         )
+    }
+
+    /** 좌표 구간에서 사용자가 아직 멀었다고 알려줬다: 구간 끝 [index]에서 [metersBefore] 앞에 있는 것으로 보고 다시 추정한다. */
+    fun holdBack(index: Int, metersBefore: Double, nowMs: Long) {
+        val along = maxOf(stops[index].cumMeters - metersBefore, stops[index - 1].cumMeters)
+        state = state.copy(anchorAlong = along, anchorTimeMs = nowMs, anchorFromFix = false, ridingFree = true)
     }
 
     /** 첫 노선 구간에서 아직 열차가 출발하지 않은 것으로 보는 상태인지. 역에 있다는 위치 근거가 있을 때만 그렇게 본다. */
     private fun beforeDeparture(seg: Int): Boolean =
         !state.departed && state.lastFixLat != null && !plan.segmentIsFree(seg) && plan.railRun(seg).first == 0
 
-    /** 지하의 부정확한 위치: 지금 추정이 오차 범위 밖일 때만 범위의 가까운 끝으로 옮긴다. */
+    /** 부정확한 위치(지하, 신호가 끊긴 버스): 지금 추정이 오차 범위 밖일 때만 범위의 가까운 끝으로 옮긴다. */
     private fun onCoarseFix(fix: LocationFix, seg: Int): Boolean {
         val s = state
         if (fix.accuracyM > COARSE_MAX_ACCURACY_M || beforeDeparture(seg)) return false
+        val free = plan.segmentIsFree(seg)
+        // 버스는 추정 중일 때만 쓴다. 신호가 살아 있는 동안에는 정확한 위치가 우선이다
+        if (free && (!s.ridingFree || s.lastGoodFixMs == null || fix.timeMs - s.lastGoodFixMs <= FRESH_FIX_MS)) return false
         if (s.lastGoodFixMs != null && fix.timeMs - s.lastGoodFixMs < COARSE_AFTER_MS) return false
         if (s.lastCoarseLat == fix.point.lat && s.lastCoarseLon == fix.point.lon) return false
         state = s.copy(lastCoarseLat = fix.point.lat, lastCoarseLon = fix.point.lon)
-        val run = plan.railRun(seg)
-        val (at, cross) = projectOnRun(fix.point, run.first, run.last) ?: return false
+        val run = if (free) seg..seg else plan.railRun(seg)
+        val (at, cross) = if (free) stops[seg + 1].cumMeters - distanceMeters(fix.point, stops[seg + 1].point) to 0.0
+        else projectOnRun(fix.point, run.first, run.last) ?: return false
         if (cross > fix.accuracyM + 500) return false
         val now = progressAt(fix.timeMs).alongMeters
         val lo = at - fix.accuracyM
@@ -219,7 +247,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             now < lo -> lo
             now > hi -> hi
             else -> return false
-        }.coerceIn(stops[run.first].cumMeters, stops[run.last + 1].cumMeters - AT_STOP_RADIUS_M - 1)
+        }.coerceAtMost(stops[run.last + 1].cumMeters - AT_STOP_RADIUS_M - 1).coerceAtLeast(stops[run.first].cumMeters)
         state = state.copy(
             anchorAlong = fixed, anchorTimeMs = fix.timeMs, anchorFromFix = false,
             lastAdvanceAlong = fixed, lastAdvanceMs = fix.timeMs,
@@ -247,22 +275,25 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             fresh && !anchorFree && anchorAge > FRESH_FIX_MS && stuckAlong == null -> estimate(s.anchorAlong, s.anchorTimeMs, nowMs, anchorSeg) to Confidence.ESTIMATED
             fresh && !anchorFree && anchorAge > DEAD_RECKON_MS && s.departed && stuckAlong == null -> estimate(s.anchorAlong, s.anchorTimeMs, nowMs, anchorSeg) to Confidence.GPS
             fresh && stuckAlong != null && stuckAlong > s.anchorAlong -> stuckAlong to Confidence.ESTIMATED
+            fresh && anchorFree && s.ridingFree && anchorAge > DEAD_RECKON_MS -> estimateFree(nowMs, anchorSeg) to Confidence.GPS
             fresh -> s.anchorAlong to Confidence.GPS
             !anchorFree -> estimate(s.anchorAlong, s.anchorTimeMs, nowMs, anchorSeg) to Confidence.ESTIMATED
             s.lastGoodFixMs == null -> s.anchorAlong to Confidence.WAITING
-            else -> undergroundHandoff(anchorSeg, nowMs)?.let { it to Confidence.ESTIMATED } ?: (s.anchorAlong to Confidence.GPS)
+            else -> undergroundHandoff(anchorSeg, nowMs)?.let { it to Confidence.ESTIMATED }
+                ?: if (s.ridingFree) estimateFree(nowMs, anchorSeg) to Confidence.ESTIMATED else s.anchorAlong to Confidence.WAITING
         }
         val clamped = along.coerceIn(0.0, total)
         val remaining = total - clamped
         val seg = plan.segmentAt(clamped)
         val passed = stops.indexOfLast { it.cumMeters <= clamped + AT_STOP_RADIUS_M }.coerceAtLeast(0)
         val arrivalRadius = if (plan.segmentIsFree(stops.lastIndex - 1)) POINT_ARRIVAL_RADIUS_M else AT_STOP_RADIUS_M
+        val speed = if (confidence == Confidence.ESTIMATED && s.ridingFree) freePace(seg) else freeSpeed()
         val target = plan.alertStopIndices.firstOrNull { it > seg } ?: stops.lastIndex
         return TripProgress(
             alongMeters = clamped,
             fraction = if (total <= 0) 1.0 else clamped / total,
             remainingMeters = remaining,
-            remainingSeconds = max(0.0, secondsToStop(stops.lastIndex, clamped)),
+            remainingSeconds = max(0.0, secondsToStop(stops.lastIndex, clamped, speed)),
             passedIndex = passed,
             stopsRemaining = stops.lastIndex - passed,
             confidence = confidence,
@@ -274,7 +305,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
             onFreeLeg = plan.segmentIsFree(seg),
             legTargetIndex = target,
             legTargetMeters = max(0.0, stops[target].cumMeters - clamped),
-            legTargetSeconds = max(0.0, secondsToStop(target, clamped)),
+            legTargetSeconds = max(0.0, secondsToStop(target, clamped, speed)),
             beforeDeparture = before && (!lostBefore || anchorAge <= waitMs),
             uncertaintySeconds = if (confidence == Confidence.ESTIMATED) minOf(MAX_UNCERTAINTY_S, 20.0 + anchorAge / 1000.0 * 0.1) else 0.0,
             deadReckoned = confidence == Confidence.GPS && !before && clamped - s.anchorAlong > 1.0,
@@ -284,16 +315,34 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
     /** 경로상 지점 i까지 남은 예상 시간(초). */
     fun secondsUntil(index: Int, progress: TripProgress): Double = secondsToStop(index, progress.alongMeters)
 
-    private fun secondsToStop(index: Int, along: Double): Double {
+    private fun secondsToStop(index: Int, along: Double, freeSpeed: Double = freeSpeed()): Double {
         val seg = plan.segmentAt(along)
         if (index <= seg) return stops[index].cumSeconds - timeAtAlong(along)
         val next = seg + 1
-        val inSegment = if (plan.segmentIsFree(seg)) (stops[next].cumMeters - along) / freeSpeed()
+        val inSegment = if (plan.segmentIsFree(seg)) (stops[next].cumMeters - along) / freeSpeed
         else max(0.0, stops[next].cumSeconds - timeAtAlong(along))
         return inSegment + (stops[index].cumSeconds - stops[next].cumSeconds)
     }
 
     private fun freeSpeed() = max(state.speedEmaMps ?: TripPlan.POINT_MODE_DEFAULT_SPEED_MPS, MIN_ETA_SPEED_MPS)
+
+    /** 좌표 구간 [seg]의 추정 속도. 신호대기 중에 끊겨도 멈춘 것으로 보지 않도록 바닥값을 둔다(늦기보다 이르게). */
+    fun freePace(seg: Int): Double = max(state.freePaceMps ?: 0.0, floorPace(seg))
+
+    private fun floorPace(seg: Int) =
+        if (stops[seg + 1].kind == StopKind.PASS) TripPlan.WALK_SPEED_MPS else TripPlan.POINT_MODE_DEFAULT_SPEED_MPS
+
+    /**
+     * 좌표 구간에서 신호가 끊긴 뒤의 추정 위치. 처음 1분은 달리던 속도, 그 뒤는 최근 평균 속도로 민다.
+     * 도착은 실제 위치로만 판단하므로 구간 끝 바로 앞에서 멈춘다.
+     */
+    private fun estimateFree(nowMs: Long, seg: Int): Double {
+        val s = state
+        val age = (nowMs - s.anchorTimeMs) / 1000.0
+        val first = if (s.anchorFromFix) minOf(age, FRESH_FIX_MS / 1000.0) else 0.0
+        val moved = (s.speedEmaMps ?: freePace(seg)) * first + freePace(seg) * (age - first)
+        return maxOf(s.anchorAlong, minOf(s.anchorAlong + moved, stops[seg + 1].cumMeters - AT_STOP_RADIUS_M - 1))
+    }
 
     /** 노선 구간에서 예상 소요 시간으로 앞으로 민다. 이어진 노선의 끝(갈아타는 곳)을 넘지 않는다. */
     private fun estimate(fromAlong: Double, fromMs: Long, nowMs: Long, seg: Int): Double {
@@ -416,5 +465,9 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         const val COARSE_MAX_ACCURACY_M = 2_000f
         const val COARSE_AFTER_MS = 20_000L
         const val MAX_UNCERTAINTY_S = 60.0
+        /** 걷기·뛰기가 아니라 차를 탔다고 볼 속도(약 14km/h) */
+        const val RIDING_FREE_MPS = 4.0
+        /** 좌표 구간 평균 속도에 반영하는 최근 시간 */
+        const val PACE_WINDOW_S = 300.0
     }
 }
