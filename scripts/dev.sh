@@ -1,20 +1,32 @@
 #!/usr/bin/env bash
 # 곧내림 개발 명령 모음 (Windows Git Bash 기준)
-# 프로젝트 경로에 한글이 있어 AGP가 빌드를 거부하므로 G: 가상 드라이브(subst)로 빌드한다. (docs/FEEDBACK.md F-001)
+# 프로젝트 경로에 한글이 있어 AGP가 빌드를 거부하므로 가상 드라이브(subst, 보통 G:)로 빌드한다. (docs/FEEDBACK.md F-001)
 #   scripts/dev.sh test | build | lint | ci | release | release-smoke | install | run [검색어] | tap "텍스트" | shot 이름 | sim "역1,역2,..." [m/s] [초] [끊김시작:끊김끝] | emu
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
 PROJ_WIN="$(cd "$(dirname "$0")/.." && pwd -W)"
 export JAVA_HOME="${JAVA_HOME:-C:/Users/USER/AppData/Local/Programs/jdk-17.0.20.101}"
 SDK="${ANDROID_SDK_ROOT:-C:/Users/USER/Android/Sdk}"
+export ANDROID_HOME="$SDK"
 ADB="$SDK/platform-tools/adb.exe"
-DRIVE="G:"
+DRIVE=""
 
+# 이 폴더에 연결된 드라이브를 찾고, 없으면 빈 드라이브를 새로 연결한다.
+# 워크트리마다 드라이브가 달라야 한다: 글자만 보고 G:를 쓰면 다른 폴더의 코드가 빌드된다(F-033).
 ensure_drive() {
-  # cmd.exe 를 거치면 따옴표가 \" 로 넘어가 경로가 깨진다 → subst.exe 직접 호출
-  if ! subst.exe | grep -q "^$DRIVE"; then subst.exe "$DRIVE" "${PROJ_WIN//\//\\}"; fi
+  local want="${PROJ_WIN//\//\\}" d
+  # subst 출력은 코드페이지(CP949)라 한글 경로와 글자로 비교하지 않고, 같은 파일인지로 확인한다
+  for d in G H I J K L M; do
+    [ "/${d,,}/scripts/dev.sh" -ef "$PROJ_WIN/scripts/dev.sh" ] && DRIVE="$d:" && return
+  done
+  for d in G H I J K L M; do
+    [ -e "/${d,,}/" ] && continue
+    # cmd.exe 를 거치면 따옴표가 \" 로 넘어가 경로가 깨진다 → subst.exe 직접 호출
+    subst.exe "$d:" "$want" && DRIVE="$d:" && return
+  done
+  echo "빈 드라이브 글자가 없어요(G~M)" >&2; exit 1
 }
-gradle() { ensure_drive; (cd /g/ && env -u MSYS_NO_PATHCONV ./gradlew -q "$@"); }
+gradle() { ensure_drive; (cd "/$(echo "${DRIVE%:}" | tr A-Z a-z)/" && env -u MSYS_NO_PATHCONV ./gradlew -q "$@"); }
 
 case "${1:-help}" in
   test)    gradle :app:testDebugUnitTest && echo "unit tests OK" ;;
