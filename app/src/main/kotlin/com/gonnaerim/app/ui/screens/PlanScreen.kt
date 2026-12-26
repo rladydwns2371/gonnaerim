@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gonnaerim.app.R
 import com.gonnaerim.app.domain.AlertSettings
 import com.gonnaerim.app.domain.JourneyOption
+import com.gonnaerim.app.domain.JourneyPlanner
 import com.gonnaerim.app.domain.RouteKind
 import com.gonnaerim.app.domain.Spot
 import com.gonnaerim.app.domain.StopKind
@@ -213,7 +214,7 @@ private fun RouteDiagram(d: Draft, network: SubwayNetwork?, onPickOrigin: () -> 
         if (via >= 0) shownVias += via
         val note = when {
             !last -> if (leg.free || legs[i + 1].free) "내려서 이동" else "환승"
-            o!!.kind == RouteKind.DIRECT -> "남은 거리로 알려드려요"
+            o!!.kind == RouteKind.DIRECT || o.kind == RouteKind.RAIL_BUS -> "남은 거리로 알려드려요"
             o.walkToDestMeters > 150 -> "내려서 ${TripFormat.distance(o.walkToDestMeters)} 걸어요"
             else -> null
         }
@@ -246,8 +247,11 @@ private fun TrackNode(name: String, note: String?, above: TrackLine?, below: Tra
 @Composable
 private fun OtherOption(o: JourneyOption, d: Draft, onSelect: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "이 길로 바꾸기", onClick = onSelect).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        val hasBus = d.options.any { it.kind == RouteKind.RAIL_BUS }
         val name = when {
             o.kind == RouteKind.DIRECT -> "버스·택시로 바로"
+            o.kind == RouteKind.RAIL_BUS -> "지하철에서 내려 버스로"
+            hasBus && o.kind == RouteKind.FASTEST && o.walkToDestMeters >= JourneyPlanner.BUS_INSTEAD_OF_WALK_M -> "지하철에서 내려 걷기"
             o.transfers == 0 -> "지하철, 환승 없음"
             o.transfers < (d.option?.transfers ?: 0) -> "환승이 적은 지하철, ${o.transfers}번"
             else -> "지하철, 환승 ${o.transfers}번"

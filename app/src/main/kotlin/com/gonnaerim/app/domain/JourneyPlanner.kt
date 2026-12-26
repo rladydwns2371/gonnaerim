@@ -11,6 +11,8 @@ enum class RouteKind {
     FASTEST,
     /** 지하철 중심, 환승이 가장 적은 길 */
     FEWEST_TRANSFERS,
+    /** 지하철에서 내려, 걸을 수도 있는 거리를 버스로 */
+    RAIL_BUS,
     /** 버스·택시 등으로 목적지까지 바로 */
     DIRECT,
 }
@@ -19,7 +21,10 @@ enum class RouteKind {
  * 제안하는 이동 방법 하나.
  * [totalSeconds]는 역까지 가고 역에서 나가 걷는 시간까지 더한 비교용 예상 시간.
  */
-data class JourneyOption(val kind: RouteKind, val plan: TripPlan, val totalSeconds: Double, val walkToDestMeters: Double = 0.0) {
+data class JourneyOption(val kind: RouteKind, val plan: TripPlan, val totalSeconds: Double, val walkToDestMeters: Double = 0.0,
+    /** 길이 목적지 앞 역에서 끝날 때([walkToDestMeters] > 0) 실제로 가려는 곳 */
+    val dest: Spot? = null,
+) {
     val transfers: Int get() = plan.alertStopIndices.size - 1
     val usesRail: Boolean get() = (0 until plan.stops.lastIndex).any { !plan.segmentIsFree(it) }
 }
@@ -40,10 +45,25 @@ class JourneyPlanner(private val net: SubwayNetwork) {
             // 역까지 오가는 걸음이 목적지까지의 거리만큼이면 탈 이유가 없다
             .filter { o -> vias.isNotEmpty() || distanceMeters(origin.point, o.plan.stops.first().point) + o.walkToDestMeters < straight * 0.9 }
             .distinctBy { o -> o.plan.stops.map { it.name to it.lineId } }
+            .let(::withBusEnding)
         val rail = rails.firstOrNull()
         // 역을 골랐으면 지하철이 우선. 장소면 더 빨라 보이는 쪽을 먼저 보여준다.
         val directFirst = direct != null && (rail == null || (dest.stationId == null && direct.totalSeconds < rail.totalSeconds))
         return if (directFirst) listOfNotNull(direct) + rails else rails + listOfNotNull(direct)
+    }
+
+    /** 역에서 내려 꽤 걸어야 하는 길이면 버스로 마저 가는 길도 함께 낸다. 많이 빨라 보이면 버스를 먼저 놓는다. */
+    private fun withBusEnding(rails: List<JourneyOption>): List<JourneyOption> {
+        val walk = rails.firstOrNull { it.walkToDestMeters >= BUS_INSTEAD_OF_WALK_M } ?: return rails
+        val dest = walk.dest ?: return rails
+        val off = walk.plan.destination
+        val bus = JourneyOption(
+            RouteKind.RAIL_BUS,
+            TripPlan.join(listOf(walk.plan, TripPlan.toPoint(dest.name, off.point, dest.point)), walk.plan.alerts),
+            walk.totalSeconds - walk.walkToDestMeters * WALK_DETOUR / TripPlan.WALK_SPEED_MPS + rideSeconds(walk.walkToDestMeters),
+        )
+        val at = rails.indexOf(walk) + if (walk.totalSeconds - bus.totalSeconds >= BUS_FIRST_SAVING_S) 0 else 1
+        return rails.toMutableList().apply { add(at, bus) }
     }
 
     private fun chain(origin: Spot, targets: List<Spot>, kind: RouteKind, alerts: AlertSettings): JourneyOption? {
@@ -62,7 +82,7 @@ class JourneyPlanner(private val net: SubwayNetwork) {
         val plan = TripPlan.join(parts, alerts)
         // 지하철을 한 번도 타지 않는 길은 DIRECT와 같다
         if ((0 until plan.stops.lastIndex).all { plan.segmentIsFree(it) } && targets.size == 1) return null
-        return JourneyOption(kind, plan, seconds, walkOut)
+        return JourneyOption(kind, plan, seconds, walkOut, targets.last())
     }
 
     private class Hop(val parts: List<TripPlan>, val seconds: Double, val end: Spot, val walkOut: Double)
@@ -111,6 +131,10 @@ class JourneyPlanner(private val net: SubwayNetwork) {
         /** 출발지에서 걸어갈 만한 역 거리 */
         const val WALK_TO_STATION_M = 1_500.0
         const val WALK_FROM_STATION_M = 1_200.0
+        /** 이만큼 넘게 걸어야 하면 버스로 가는 길도 보여준다 */
+        const val BUS_INSTEAD_OF_WALK_M = 400.0
+        /** 버스가 이만큼 빨라 보이면 걷는 길보다 먼저 놓는다 */
+        const val BUS_FIRST_SAVING_S = 300.0
         /** 버스로 이어 줄 만한 역 거리 */
         const val RIDE_TO_STATION_M = 8_000.0
         const val WALK_DETOUR = 1.25

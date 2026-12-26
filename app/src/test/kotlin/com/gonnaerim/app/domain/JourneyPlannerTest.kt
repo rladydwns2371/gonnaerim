@@ -33,6 +33,31 @@ class JourneyPlannerTest {
         assertEquals(530.0, rail.walkToDestMeters, 30.0)
     }
 
+    @Test fun `place a bus ride away from the station offers a bus leg next to walking`() {
+        val place = near("a4", 0.0, 0.0102) // 라온역에서 약 900m
+        val o = planner.suggest(near("a1", 0.0, 0.0), place)
+        val bus = o.single { it.kind == RouteKind.RAIL_BUS }
+        assertEquals(listOf("가산", "나루", "다리역", "라온", "여기"), bus.plan.stops.map { it.name })
+        assertEquals(StopKind.TRANSFER, bus.plan.stops[3].kind)
+        assertTrue(bus.plan.segmentIsFree(3))
+        assertFalse(bus.plan.segmentIsFree(2))
+        assertEquals(900.0, bus.plan.totalMeters - bus.plan.stops[3].cumMeters, 30.0)
+        assertEquals(0.0, bus.walkToDestMeters, 0.0)
+        // 꽤 걸어야 하면 버스를 먼저, 걷는 길도 남긴다
+        val walk = o.first { it.usesRail && it.walkToDestMeters > 0 }
+        assertTrue(o.indexOf(bus) < o.indexOf(walk))
+        assertTrue(bus.totalSeconds < walk.totalSeconds)
+    }
+
+    @Test fun `short walk stays first and very short walk has no bus option`() {
+        val middle = planner.suggest(near("a1", 0.0, 0.0), near("a4", 0.0, 0.006)).filter { it.usesRail } // 약 530m
+        assertTrue(middle.first().walkToDestMeters > 0)
+        assertTrue(middle.any { it.kind == RouteKind.RAIL_BUS })
+        val close = planner.suggest(near("a1", 0.0, 0.0), near("a4", 0.0, 0.0034)) // 약 300m
+        assertTrue(close.none { it.kind == RouteKind.RAIL_BUS })
+        assertTrue(planner.suggest(station("a1"), station("a4")).none { it.kind == RouteKind.RAIL_BUS })
+    }
+
     @Test fun `place far from stations continues by bus`() {
         val place = near("a4", 0.03, 0.0) // 라온역에서 북쪽 약 3.3km
         val rail = planner.suggest(near("a1", 0.0, 0.0), place).first { it.usesRail }

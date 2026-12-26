@@ -198,7 +198,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val from = r.from?.takeIf { r.kind != RouteKind.DIRECT }?.let { spot(it, net) }?.name
         val dest = spot(r.dest, net)?.name ?: "목적지"
         val path = (listOfNotNull(from) + r.vias.mapNotNull { spot(it, net)?.name } + dest).takeIf { it.size > 1 || r.name != null }?.joinToString(" → ")
-        val by = if (r.kind == RouteKind.DIRECT) "버스·택시" else "지하철"
+        val by = when (r.kind) { RouteKind.DIRECT -> "버스·택시"; RouteKind.RAIL_BUS -> "지하철·버스"; else -> "지하철" }
         val title = if (reversed) "돌아가는 길 · $dest" else r.name ?: dest
         val plan = planOf(r, net)
         return RouteCard(r, title, listOfNotNull(path, by).joinToString(" · "), rail = r.kind != RouteKind.DIRECT, reversed = reversed,
