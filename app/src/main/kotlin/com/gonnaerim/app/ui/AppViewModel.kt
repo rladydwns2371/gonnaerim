@@ -31,6 +31,12 @@ import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.service.TripLog
 import com.gonnaerim.app.service.TripService
 import com.gonnaerim.app.service.TripStatusHolder
+import java.util.Locale
+import java.util.Optional
+import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -41,15 +47,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.TimeZone
-import java.util.UUID
-import kotlin.coroutines.resume
+import kotlinx.coroutines.withTimeout
 
 data class Place(val name: String, val address: String, val point: GeoPoint)
 
@@ -79,9 +83,16 @@ data class Draft(
 }
 
 /** 홈에 보여줄 저장된 길. [reversed]면 저장된 길을 거꾸로 가는 제안. */
-data class RouteCard(val route: SavedRoute, val title: String, val subtitle: String, val rail: Boolean, val reversed: Boolean = false) {
+data class RouteCard(
+    val route: SavedRoute, val title: String, val subtitle: String, val rail: Boolean, val reversed: Boolean = false,
+    /** 저장된 출발역 기준으로 그린 길(지하철만). 못 그리면 비어 있다 */
+    val legs: List<RouteLeg> = emptyList(), val from: String? = null, val seconds: Double? = null,
+) {
     val cardId: String get() = if (reversed) "r:${route.id}" else route.id
 }
+
+/** 홈의 노선 그림 한 구간: [line]이 null이면 버스·도보. */
+data class RouteLeg(val line: String?, val color: String?, val to: String)
 
 data class HomeRoutes(val best: RouteCard? = null, val others: List<RouteCard> = emptyList())
 
@@ -109,7 +120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** null = 아직 읽는 중 */
     val home: StateFlow<HomeRoutes?> = combine(routes, _network, homeHere) { list, net, at ->
         if (list == null || net == null || at == null) null else homeRoutes(list, net, at.fix?.point)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _search = MutableStateFlow(SearchState())
     val search: StateFlow<SearchState> = _search.asStateFlow()
@@ -156,7 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return HomeRoutes(cards.firstOrNull(), cards.drop(1).filterNot { it.reversed })
     }
 
-    private fun reversed(r: SavedRoute): SavedRoute? = r.from?.let { r.copy(from = r.dest, dest = it, vias = r.vias.reversed()) }
+    private fun reversed(r: SavedRoute): SavedRoute? = r.from?.let { r.copy(from = r.dest, dest = if (it.stationId == null && it.name == "출발") it.copy(name = "처음 탄 곳") else it, vias = r.vias.reversed()) }
 
     private fun card(r: SavedRoute, net: SubwayNetwork, reversed: Boolean): RouteCard {
         val from = r.from?.takeIf { r.kind != RouteKind.DIRECT }?.let { spot(it, net) }?.name
@@ -164,7 +175,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val path = (listOfNotNull(from) + r.vias.mapNotNull { spot(it, net)?.name } + dest).takeIf { it.size > 1 || r.name != null }?.joinToString(" → ")
         val by = if (r.kind == RouteKind.DIRECT) "버스·택시" else "지하철"
         val title = if (reversed) "돌아가는 길 · $dest" else r.name ?: dest
-        return RouteCard(r, title, listOfNotNull(path, by).joinToString(" · "), rail = r.kind != RouteKind.DIRECT, reversed = reversed)
+        val plan = planOf(r, net)
+        return RouteCard(r, title, listOfNotNull(path, by).joinToString(" · "), rail = r.kind != RouteKind.DIRECT, reversed = reversed,
+            legs = plan?.legEnds.orEmpty().map { i ->
+                val s = plan!!.stops[i]
+                val line = if (plan.segmentIsFree(i - 1)) null else net.lines[s.lineId]
+                RouteLeg(line?.name, line?.color, s.name)
+            },
+            from = plan?.stops?.first()?.name, seconds = plan?.totalSeconds)
+    }
+
+    /** 홈이 다시 그려질 때마다 길을 새로 찾지 않도록 기억해 둔다. */
+    private val planCache = ConcurrentHashMap<String, Optional<TripPlan>>()
+    private fun planOf(r: SavedRoute, net: SubwayNetwork): TripPlan? {
+        if (r.kind == RouteKind.DIRECT) return null
+        val from = r.from?.let { spot(it, net) } ?: return null
+        val dest = spot(r.dest, net) ?: return null
+        return planCache.getOrPut("${r.kind}|${r.from}|${r.vias}|${r.dest}") {
+            val list = JourneyPlanner(net).suggest(from, dest, r.vias.mapNotNull { spot(it, net) })
+            Optional.ofNullable((list.firstOrNull { it.kind == r.kind } ?: list.firstOrNull { it.usesRail })?.plan)
+        }.orElse(null)
     }
 
     fun rename(r: SavedRoute, name: String) = viewModelScope.launch {
@@ -199,7 +229,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun geocode(q: String): List<Place> = withContext(Dispatchers.IO) {
+    private suspend fun geocode(q: String): List<Place> = withContext(Dispatchers.IO) { withTimeout(PLACE_TIMEOUT_MS) {
         val geocoder = Geocoder(getApplication(), Locale.KOREA)
         val list = if (Build.VERSION.SDK_INT >= 33) {
             suspendCancellableCoroutine { cont ->
@@ -216,7 +246,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val line = a.getAddressLine(0).orEmpty().removePrefix("대한민국 ").trim()
             Place(name = a.featureName?.takeIf { f -> f.isNotBlank() && f.any { !it.isDigit() } } ?: q, address = line, point = GeoPoint(a.latitude, a.longitude))
         }.distinctBy { it.address }
-    }
+    } }
 
     fun clearSearch() { placeJob?.cancel(); _search.value = SearchState() }
 
@@ -366,6 +396,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         /** 받아 둔 위치를 다시 쓰는 시간 */
         const val HERE_VALID_MS = 30_000L
+        /** 장소 검색이 응답하지 않으면 계속 기다리게 두지 않는다 */
+        private const val PLACE_TIMEOUT_MS = 8_000L
         private const val HOME_RECENT_MS = 10 * 60_000L
         private const val HOME_SETTLE_MS = 700L
         /** 저장된 길에서 이만큼 안에 있으면 그 길을 그대로 쓴다 */

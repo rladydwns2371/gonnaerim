@@ -50,14 +50,14 @@ fun MiniMap(
 ) {
     val brand = MaterialTheme.colorScheme.primary
     val muted = MaterialTheme.extra.muted
-    val card = MaterialTheme.extra.card
+    val card = MaterialTheme.colorScheme.surfaceVariant
     val ink = MaterialTheme.colorScheme.onSurface
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink)
     // 현재 위치가 경로에서 아주 멀면(잘못된 신호 등) 약도 범위에 넣지 않는다
     val includeCurrent = remember(plan, current) { plan.stops.minOf { distanceMeters(it.point, current) } < 5_000 }
 
-    Box(modifier.clip(RoundedCornerShape(16.dp)).background(card).semantics { contentDescription = description }) {
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(card).semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             val pts = plan.stops.map { it.point } + if (includeCurrent) listOf(current) else emptyList()
             val proj = Projection.fit(pts, size.width, size.height, 28.dp.toPx())

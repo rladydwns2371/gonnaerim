@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gonnaerim.app.R
 import com.gonnaerim.app.domain.Confidence
@@ -44,9 +45,7 @@ import com.gonnaerim.app.ui.theme.extra
 
 /**
  * 지금 타고 있는 것과 어디쯤인지를 한눈에: 노선색 길 위를 열차·버스가 움직인다.
- * - 아이콘: 지하철/버스, 바탕색: 지금 타는 노선
- * - 속이 찬 탈것 = 위치로 확인됨, 테두리만 있는 탈것 = 시간으로 추정
- * - 실제로 달리고 있을 때만 살짝 흔들린다(정차·추정 중에는 멈춤). 시스템에서 애니메이션을 끄면 움직이지 않는다.
+ * 역 목록이 없는 이동(버스·택시로 바로)에서 쓴다. 역이 있는 이동은 세로 노선도 위에 [VehicleBadge]를 올린다.
  */
 @Composable
 fun VehicleTrack(plan: TripPlan, p: TripProgress, moving: Boolean, lineColorOf: (String?) -> Color, modifier: Modifier = Modifier) {
@@ -55,14 +54,10 @@ fun VehicleTrack(plan: TripPlan, p: TripProgress, moving: Boolean, lineColorOf: 
     val brand = MaterialTheme.colorScheme.primary
     fun segColor(i: Int) = if (plan.segmentIsFree(i)) brand else lineColorOf(plan.stops[i + 1].lineId)
     val color = segColor(p.segment)
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val card = MaterialTheme.extra.card
+    val track = MaterialTheme.colorScheme.outline
+    val card = MaterialTheme.colorScheme.surfaceContainer
     val fraction by animateFloatAsState(p.fraction.toFloat().coerceIn(0f, 1f), tween(900), label = "progress")
     val estimated = p.confidence == Confidence.ESTIMATED
-    val sway = if (moving) {
-        val v by rememberInfiniteTransition(label = "sway").animateFloat(-1f, 1f, infiniteRepeatable(tween(if (free) 420 else 640), RepeatMode.Reverse), label = "sway")
-        v
-    } else 0f
     val vehicle = if (free) "버스" else "지하철"
 
     BoxWithConstraints(modifier.fillMaxWidth().height(64.dp).semantics(mergeDescendants = true) {
@@ -93,11 +88,21 @@ fun VehicleTrack(plan: TripPlan, p: TripProgress, moving: Boolean, lineColorOf: 
                 drawCircle(card, (if (key) 4 else 2).dp.toPx(), c)
             }
         }
-        Box(
-            Modifier.offset(x = span * fraction).size(badge)
-                .graphicsLayer { rotationZ = sway * 1.6f; translationY = -kotlin.math.abs(sway) * 1.5.dp.toPx() }
-                .clip(RoundedCornerShape(14.dp)).background(if (estimated) card else color).border(2.5.dp, color, RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) { AppIcon(if (free) R.drawable.ic_bus else R.drawable.ic_subway, null, tint = if (estimated) color else Color.White, size = 26.dp) }
+        VehicleBadge(free, color, estimated, moving, Modifier.offset(x = span * fraction), badge)
     }
+}
+
+/** 지금 타고 있는 것. 속이 찬 표식 = 위치로 확인됨, 테두리만 = 시간으로 추정. 실제로 달릴 때만 살짝 흔들린다. */
+@Composable
+fun VehicleBadge(free: Boolean, color: Color, estimated: Boolean, moving: Boolean, modifier: Modifier = Modifier, size: Dp = 32.dp) {
+    val sway = if (moving) {
+        val v by rememberInfiniteTransition(label = "sway").animateFloat(-1f, 1f, infiniteRepeatable(tween(if (free) 420 else 640), RepeatMode.Reverse), label = "sway")
+        v
+    } else 0f
+    val shape = RoundedCornerShape(size * 0.28f)
+    Box(
+        modifier.size(size).graphicsLayer { rotationZ = sway * 1.6f; translationY = -kotlin.math.abs(sway) * 1.5.dp.toPx() }
+            .clip(shape).background(if (estimated) MaterialTheme.colorScheme.background else color).border(2.5.dp, color, shape),
+        contentAlignment = Alignment.Center,
+    ) { AppIcon(if (free) R.drawable.ic_bus else R.drawable.ic_subway, null, tint = if (estimated) color else onLine(color), size = size * 0.62f) }
 }

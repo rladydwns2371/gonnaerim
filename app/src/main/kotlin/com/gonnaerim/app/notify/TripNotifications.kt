@@ -25,7 +25,7 @@ object TripNotifications {
     const val ALERT_ID = 1002
     const val ERROR_ID = 1003
     const val EARLY_ID = 1004
-    private const val BRAND = 0xFFFF5A36.toInt()
+    private const val BRAND = 0xFFD63A12.toInt()
     private const val SCALE = 1000
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(

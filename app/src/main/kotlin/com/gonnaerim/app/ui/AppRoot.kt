@@ -185,7 +185,7 @@ fun AppRoot(vm: AppViewModel) {
                 }
             }
         }
-        ringing?.let { r -> RingScreen(r, onSilence = vm::silence, onNotYet = { vm.notYet(r.stopIndex) }) }
+        ringing?.let { r -> RingScreen(r, trip?.plan?.stops?.getOrNull(r.stopIndex)?.name, onSilence = vm::silence, onNotYet = { vm.notYet(r.stopIndex) }) }
     }
 
     if (locationDenied) {

@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FFF6F4EF</color>
-    <color name="brand">#FFFF5A36</color>
-    <color name="ink">#FF15171C</color>
+    <color name="bg">#FFFFFFFF</color>
 </resources>

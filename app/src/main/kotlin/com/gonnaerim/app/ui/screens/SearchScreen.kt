@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,13 +15,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,7 +45,7 @@ import com.gonnaerim.app.domain.SubwayNetwork
 import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
-import com.gonnaerim.app.ui.LineDot
+import com.gonnaerim.app.ui.LineMark
 import com.gonnaerim.app.ui.Place
 import com.gonnaerim.app.ui.SectionLabel
 import com.gonnaerim.app.ui.lineColor
@@ -86,7 +82,7 @@ fun SearchScreen(
                         StationRow(st, network, trailing = TripFormat.distance(m)) { keyboard.clearFocus(); onStation(st) }
                     }
                 } else item {
-                    Text(if (onPlace != null) "역 이름(초성도 돼요), 장소, 주소로 찾아요.\n타는 역과 환승은 자동으로 찾아 드려요." else "역 이름이나 초성으로 찾아요.",
+                    Text(if (onPlace != null) "역 이름, 초성(ㅈㅅ), 장소, 주소로 찾을 수 있어요" else "역 이름이나 초성(ㅈㅅ)으로 찾을 수 있어요",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 20.dp, start = 4.dp))
                 }
                 return@LazyColumn
@@ -101,7 +97,7 @@ fun SearchScreen(
             }
             item { SectionLabel("장소 · 주소") }
             when {
-                search.placesLoading -> item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) } }
+                search.placesLoading -> item { Empty("장소를 찾고 있어요…") }
                 search.placesError != null -> item { Empty(search.placesError!!) }
                 search.places.isEmpty() && search.query.trim().length < 2 -> item { Empty("두 글자 이상 입력하면 장소도 찾아요") }
                 search.places.isEmpty() -> item {
@@ -120,12 +116,10 @@ private fun Empty(text: String) =
 @Composable
 private fun SearchField(value: String, placeholder: String, focus: FocusRequester, onChange: (String) -> Unit, onClear: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.extra.card).padding(horizontal = 18.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(R.drawable.ic_search, null, tint = MaterialTheme.extra.muted)
-        Spacer(Modifier.width(12.dp))
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.extra.muted)
             BasicTextField(
@@ -143,17 +137,13 @@ private fun SearchField(value: String, placeholder: String, focus: FocusRequeste
 @Composable
 fun StationRow(st: Station, network: SubwayNetwork?, trailing: String? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.width(40.dp), horizontalArrangement = Arrangement.spacedBy((-3).dp)) {
-            st.lineIds.take(4).forEach { LineDot(lineColor(network?.lines?.get(it)?.color), 12.dp) }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(st.name, style = MaterialTheme.typography.titleMedium)
-            Text(st.lineIds.mapNotNull { network?.lines?.get(it)?.name }.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(st.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        // 같은 이름의 다른 지역 역을 구분할 수 있게 노선 표식을 이름 바로 옆에 둔다
+        Row(Modifier.padding(start = 10.dp).weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            st.lineIds.mapNotNull { network?.lines?.get(it) }.take(5).forEach { LineMark(it.name, lineColor(it.color)) }
         }
         trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted) }
     }
@@ -162,11 +152,9 @@ fun StationRow(st: Station, network: SubwayNetwork?, trailing: String? = null, o
 @Composable
 internal fun PlaceRow(p: Place, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onClick).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(R.drawable.ic_place, null, tint = MaterialTheme.colorScheme.secondary, size = 20.dp)
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (p.address.isNotBlank()) Text(p.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -1,7 +1,7 @@
 package com.gonnaerim.app.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,12 +24,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,17 +40,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gonnaerim.app.R
+import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
-import com.gonnaerim.app.ui.Card
+import com.gonnaerim.app.ui.LineMark
 import com.gonnaerim.app.ui.PrimaryButton
 import com.gonnaerim.app.ui.RouteCard
+import com.gonnaerim.app.ui.RouteLeg
 import com.gonnaerim.app.ui.SectionLabel
+import com.gonnaerim.app.ui.lineColor
 import com.gonnaerim.app.ui.theme.extra
 
 /** 홈 = 저장된 길을 한 번에 출발하는 곳. 새 목적지 검색은 엄지가 닿는 아래쪽에 둔다. */
@@ -66,82 +80,140 @@ fun HomeScreen(vm: AppViewModel, onOpenSettings: () -> Unit, onStart: (RouteCard
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                AppIcon(R.drawable.ic_stat_gonnaerim, null, tint = MaterialTheme.colorScheme.onPrimary, size = 18.dp)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("곧내림", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("곧내림", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
             IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, "설정", tint = MaterialTheme.extra.muted) }
         }
         val h = home
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        val best = h?.best
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             when {
                 h == null -> Unit // 저장 데이터·노선 읽는 중(수백 ms)
-                h.best == null -> EmptyHome()
+                best == null -> EmptyHome()
                 else -> {
-                    Spacer(Modifier.height(20.dp))
-                    BestRoute(h.best, onStart = { onStart(h.best) }) { RouteMenu(vm, h.best, onRename = { renaming = h.best }, onAddShortcut, onStart) }
+                    BestRoute(best) { RouteMenu(vm, best, onRename = { renaming = best }, onAddShortcut, onStart) }
                     if (h.others.isNotEmpty()) {
-                        SectionLabel("다른 길")
-                        h.others.forEach { c ->
+                        SectionLabel("다른 길", Modifier.padding(horizontal = 20.dp))
+                        h.others.forEachIndexed { i, c ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.extra.hairline)
                             RouteRow(c, onStart = { onStart(c) }) { RouteMenu(vm, c, onRename = { renaming = c }, onAddShortcut, onStart) }
-                            Spacer(Modifier.height(8.dp))
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 64.dp).clip(RoundedCornerShape(20.dp))
-                .background(if (h?.best == null) MaterialTheme.colorScheme.primary else MaterialTheme.extra.card)
-                .border(1.dp, MaterialTheme.extra.hairline, RoundedCornerShape(20.dp))
-                .clickable(role = Role.Button) { searching = true }.padding(horizontal = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val on = if (h?.best == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-            AppIcon(R.drawable.ic_search, null, tint = on)
-            Spacer(Modifier.width(12.dp))
-            Text("어디서 내리세요?", style = MaterialTheme.typography.titleMedium, color = on)
+        // 누르는 것은 모두 엄지가 닿는 아래쪽에. 가장 자주 누를 것이 맨 아래.
+        if (h != null) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
+            if (best == null) PrimaryButton("내릴 곳 찾기", onClick = { searching = true })
+            else {
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(role = Role.Button) { searching = true }.padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(R.drawable.ic_search, null, tint = MaterialTheme.extra.muted, size = 22.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("다른 곳에서 내리기", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(10.dp))
+                PrimaryButton("${best.goal} 출발", onClick = { onStart(best) })
+            }
         }
     }
 
     renaming?.let { c -> RenameDialog(c, onDismiss = { renaming = null }) { vm.rename(c.route, it); renaming = null } }
 }
 
-/** 지금 갈 만한 길 하나. 카드 안의 큰 버튼 한 번으로 출발한다. */
+/** 버튼에 쓸 이름: 붙인 이름(출근길), 없으면 "잠실까지". */
+private val RouteCard.goal: String get() = if (route.name != null && !reversed) title else "${legs.lastOrNull()?.to ?: title.substringAfter(" · ")}까지"
+
+/** 지금 갈 만한 길 하나. 어떤 길인지 노선 그림으로 확인하고, 화면 맨 아래 버튼으로 출발한다. */
 @Composable
-private fun BestRoute(c: RouteCard, onStart: () -> Unit, menu: @Composable () -> Unit) {
-    Card {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp, top = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(if (c.rail) R.drawable.ic_subway else R.drawable.ic_bus, null, tint = MaterialTheme.colorScheme.primary, size = 22.dp)
-                Spacer(Modifier.weight(1f))
-                menu()
+private fun BestRoute(c: RouteCard, menu: @Composable () -> Unit) {
+    Column(Modifier.padding(top = 20.dp)) {
+        Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (c.reversed) Text("돌아가는 길", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(c.goal, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             }
-            Text(c.title, style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text(c.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(20.dp))
-            PrimaryButton("바로 출발", onClick = onStart)
+            menu()
+        }
+        Column(Modifier.padding(horizontal = 20.dp)) {
+            if (c.legs.isNotEmpty() && c.from != null) {
+                Spacer(Modifier.height(4.dp))
+                Text("${c.from}에서 타요" + (c.seconds?.let { " · 약 ${TripFormat.minutes(it)}" } ?: ""), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(24.dp))
+                RouteStrip(c.from, c.legs)
+            } else Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(if (c.rail) R.drawable.ic_subway else R.drawable.ic_bus, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(if (c.rail) c.subtitle else "버스·택시 · 남은 거리로 알려드려요", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
 
+/** 가로 노선 그림: 타는 역 ━ 갈아타는 역 ━ 내리는 역. */
+@Composable
+private fun RouteStrip(from: String, legs: List<RouteLeg>) {
+    val n = legs.size
+    val bg = MaterialTheme.colorScheme.background
+    val ink = MaterialTheme.colorScheme.onSurface
+    val free = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = legs.map { if (it.line == null) free else lineColor(it.color) }
+    // 폭이 정해진 그림이라, 갈아타는 길은 글자를 1.3배까지만 키운다(목적지는 위 제목에 큰 글자로 있다)
+    val density = LocalDensity.current
+    val scale = if (n > 1) density.fontScale.coerceAtMost(1.3f) else density.fontScale
+    CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) { Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+        Row(Modifier.fillMaxWidth()) {
+            legs.forEachIndexed { i, l ->
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    if (l.line != null) LineMark(l.line, colors[i]) else AppIcon(R.drawable.ic_bus, "버스·도보", tint = free, size = 20.dp)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+            val r = 9.dp.toPx(); val y = size.height / 2; val w = size.width - 2 * r
+            fun x(i: Int) = r + w * i / n
+            colors.forEachIndexed { i, c ->
+                drawLine(c, Offset(x(i), y), Offset(x(i + 1), y), 6.dp.toPx(),
+                    pathEffect = if (legs[i].line == null) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 5.dp.toPx())) else null)
+            }
+            for (i in 0..n) {
+                drawCircle(if (i == n) ink else colors[i], r, Offset(x(i), y))
+                drawCircle(bg, 5.dp.toPx(), Offset(x(i), y))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        // 양 끝 이름은 선 끝에, 가운데 이름은 점 아래 가운데에 맞춘다
+        Layout(content = {
+            Text(from, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            legs.forEach { Text(it.to, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }) { ms, c ->
+            val gap = 8.dp.roundToPx()
+            val items = ms.map { it.measure(Constraints(maxWidth = (c.maxWidth / (n + 1) - gap).coerceAtLeast(0))) }
+            layout(c.maxWidth, items.maxOf { it.height }) { items.forEachIndexed { i, p -> p.place((c.maxWidth - p.width) * i / n, 0) } }
+        }
+    } }
+}
+
 @Composable
 private fun RouteRow(c: RouteCard, onStart: () -> Unit, menu: @Composable () -> Unit) {
-    Card(onClick = onStart) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(if (c.rail) R.drawable.ic_subway else R.drawable.ic_bus, null, tint = if (c.route.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.extra.muted, size = 22.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(c.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(role = Role.Button, onClickLabel = "출발", onClick = onStart).padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(c.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                c.legs.take(4).forEach { l -> l.line?.let { LineMark(it, lineColor(l.color)) } }
+                Text(c.from?.let { "${it}에서" } ?: c.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = if (c.legs.isEmpty()) 0.dp else 4.dp))
             }
-            Text("출발", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
-            menu()
         }
+        Text("출발", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
+        menu()
     }
 }
 
@@ -193,10 +265,10 @@ private fun RenameDialog(c: RouteCard, onDismiss: () -> Unit, onSave: (String) -
 
 @Composable
 private fun EmptyHome() {
-    Column(Modifier.padding(top = 56.dp)) {
-        Text("보던 건 계속 보세요.\n내릴 때 알려드릴게요.", style = MaterialTheme.typography.displaySmall)
-        Spacer(Modifier.height(20.dp))
-        Text("내릴 곳만 고르면 타는 역과 환승은 자동으로 찾아요. 한 번 간 길은 여기 남아서 다음부터는 한 번만 누르면 출발해요.",
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 40.dp)) {
+        Text("어디서 내리세요?", style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() })
+        Spacer(Modifier.height(12.dp))
+        Text("내릴 곳만 고르면 타는 역과 환승은 알아서 찾고, 내릴 때 울려서 알려드려요.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

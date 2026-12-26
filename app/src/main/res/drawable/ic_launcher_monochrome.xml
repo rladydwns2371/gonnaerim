@@ -1,5 +1,6 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="27" android:translateY="27" android:scaleX="2.25" android:scaleY="2.25">
-        <path android:fillColor="#FF000000" android:pathData="M12,1.5C6.2,1.5 1.5,6.2 1.5,12S6.2,22.5 12,22.5 22.5,17.8 22.5,12 17.8,1.5 12,1.5zM12,4.3c4.25,0 7.7,3.45 7.7,7.7s-3.45,7.7 -7.7,7.7 -7.7,-3.45 -7.7,-7.7 3.45,-7.7 7.7,-7.7z M7.2,9.6L12,14.6 16.8,9.6 15.1,7.9 12,11.1 8.9,7.9z"/>
+    <!-- 브랜드 마크: "곧". ㅗ의 점 = 노선(가로선) 위의 내 위치 -->
+    <group android:translateX="30" android:translateY="30" android:scaleX="2" android:scaleY="2">
+        <path android:fillColor="#FF000000" android:pathData="M5,1.6H19V8.6H16.4V4.2H5z M9.9,8a2.1,2.1 0,1 0,4.2 0a2.1,2.1 0,1 0,-4.2 0z M1.8,11.2H22.2V13.8H1.8z M5,15.8H19V18.1H7.6V20.1H19V22.4H5z"/>
     </group>
 </vector>

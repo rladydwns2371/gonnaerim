@@ -1,9 +1,9 @@
 package com.gonnaerim.app.ui.screens
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -49,14 +50,17 @@ import com.gonnaerim.app.domain.distanceMeters
 import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
-import com.gonnaerim.app.ui.Card
 import com.gonnaerim.app.ui.Draft
-import com.gonnaerim.app.ui.LineBadge
+import com.gonnaerim.app.ui.LineMark
 import com.gonnaerim.app.ui.PrimaryButton
 import com.gonnaerim.app.ui.SectionLabel
+import com.gonnaerim.app.ui.TRACK_TEXT
+import com.gonnaerim.app.ui.TRACK_X
 import com.gonnaerim.app.ui.Tip
+import com.gonnaerim.app.ui.TrackLine
 import com.gonnaerim.app.ui.lineColor
 import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.track
 
 /** 길에서 한 덩어리로 보여줄 구간. */
 private class LegView(val free: Boolean, val lineId: String?, val from: String, val to: String, val stops: Int, val meters: Double, val walk: Boolean, val next: String?)
@@ -94,49 +98,48 @@ fun PlanScreen(
         return
     }
 
+    val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, "뒤로") }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Text("${d.dest.name}까지", style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
-            if (d.address.isNotBlank()) Text(d.address, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(16.dp))
+        Column(Modifier.weight(1f).verticalScroll(scroll)) {
+            Text("${d.dest.name}까지", style = MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
+            Text(summary(d), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp))
+            Spacer(Modifier.height(20.dp))
 
-            OriginRow(d) { pickOrigin = true }
-            if (!locationGranted && !d.pickedOrigin) {
-                Spacer(Modifier.height(12.dp))
-                Tip("위치를 허용하면 타는 역을 자동으로 찾아요. 허용하지 않아도 타는 역을 직접 고르면 길을 볼 수 있어요. 위치는 이 휴대폰 안에서만 쓰여요.")
-                TextButton(onClick = onAskLocation) { Text("위치 허용하기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+            RouteDiagram(d, network, onPickOrigin = { pickOrigin = true }, onRemoveVia = vm::removeVia)
+
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                if (!locationGranted && !d.pickedOrigin) {
+                    Spacer(Modifier.height(16.dp))
+                    Tip("위치를 허용하면 타는 역도 알아서 찾아요. 위치는 이 휴대폰 안에서만 쓰여요.")
+                    TextButton(onClick = onAskLocation, contentPadding = PaddingValues(vertical = 12.dp)) { Text("위치 허용하기") }
+                }
+                d.error?.let { Spacer(Modifier.height(16.dp)); Tip(it, color = MaterialTheme.extra.estimate) }
             }
-            d.error?.let { Spacer(Modifier.height(12.dp)); Tip(it) }
 
             if (d.options.isNotEmpty()) {
-                SectionLabel(if (d.options.size > 1) "이렇게 갈까요?" else "가는 길")
-                d.options.forEachIndexed { i, o ->
-                    OptionCard(o, d, network, first = i == 0, selected = i == d.selected, onSelect = { vm.select(i) })
-                    Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { addVia = true }.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(TRACK_X * 2), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.extra.muted, size = 20.dp) }
+                    Spacer(Modifier.width(TRACK_TEXT - TRACK_X * 2))
+                    Text("다른 곳에서 갈아타기", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                d.vias.forEachIndexed { i, v ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${v.name}에서 갈아타기", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        IconButton(onClick = { vm.removeVia(i) }) { AppIcon(R.drawable.ic_close, "${v.name} 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
-                    }
-                }
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button) { addVia = true }.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.extra.muted, size = 20.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("다른 곳에서 갈아타기", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.extra.muted)
-                }
+            }
+            if (d.options.size > 1) {
+                SectionLabel("다른 방법", Modifier.padding(horizontal = 20.dp))
+                d.options.forEachIndexed { i, o -> if (i != d.selected) OtherOption(o, d) { vm.select(i) } }
             }
             Spacer(Modifier.height(16.dp))
         }
+        // 아래로 더 있을 때만 경계를 보여준다
+        if (scroll.canScrollForward) HorizontalDivider(color = MaterialTheme.extra.hairline)
         Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onOpenSettings).padding(horizontal = 4.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(MaterialTheme.shapes.medium).clickable(role = Role.Button, onClick = onOpenSettings),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(alertSummary(alerts, d.option), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.weight(1f))
-                Text("바꾸기", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.extra.muted)
+                Text(alertSummary(alerts, d.option), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                Text("바꾸기", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 12.dp))
             }
             PrimaryButton(
                 when { d.option != null -> "출발"; d.locating -> "가는 길 찾는 중…"; else -> "타는 역 고르기" },
@@ -155,69 +158,101 @@ private fun alertSummary(a: AlertSettings, o: JourneyOption?): String {
     return early + "내리기 직전엔 끌 때까지 " + if (a.alarmSound) "울려요" else "진동해요"
 }
 
+/** 제목 아래 한 줄: 얼마나 걸리고 몇 번 갈아타는지. */
+private fun summary(d: Draft): String {
+    val o = d.option ?: return d.address.ifBlank { if (d.locating) "가는 길을 찾고 있어요" else "어디서 타는지 알려주세요" }
+    // 버스는 노선을 모르므로 시간을 말하지 않는다
+    if (o.kind == RouteKind.DIRECT) return "버스·택시 · ${TripFormat.distance(o.plan.totalMeters)}"
+    // 역까지 오가는 시간이 섞여 있으면 밝힌다
+    val walk = ((o.totalSeconds - o.plan.totalSeconds) / 60).toInt()
+    return "약 ${TripFormat.minutes(o.totalSeconds)} · " + (if (o.transfers == 0) "환승 없음" else "환승 ${o.transfers}번") + if (walk >= 3) " · 걷기 ${walk}분 포함" else ""
+}
+
+/** 타는 곳부터 내리는 곳까지를 한 줄기로. 길을 찾기 전에도 같은 모양이라 화면이 튀지 않는다. */
 @Composable
-private fun OriginRow(d: Draft, onClick: () -> Unit) {
-    val board = d.option?.takeIf { it.usesRail && !it.plan.segmentIsFree(0) }?.plan?.stops?.first()
-    val text = when {
+private fun RouteDiagram(d: Draft, network: SubwayNetwork?, onPickOrigin: () -> Unit, onRemoveVia: (Int) -> Unit) {
+    val o = d.option
+    val ink = MaterialTheme.colorScheme.onSurface
+    val quiet = MaterialTheme.colorScheme.outline
+    val legs = o?.plan?.legViews().orEmpty()
+    fun lineOf(l: LegView) = if (l.free) TrackLine(quiet, dashed = true) else TrackLine(lineColor(network?.lines?.get(l.lineId)?.color))
+    val board = o?.takeIf { it.usesRail && !it.plan.segmentIsFree(0) }?.plan?.stops?.first()
+    val first = legs.firstOrNull()?.let(::lineOf) ?: TrackLine(quiet, dashed = true)
+
+    // 타는 곳
+    val origin = when {
         d.pickedOrigin -> d.origin!!.name
         board != null -> board.name
         d.origin != null -> "현재 위치"
         d.locating -> "현재 위치 찾는 중…"
-        else -> "타는 역 고르기"
+        else -> "타는 역"
     }
-    Card(onClick = onClick) {
-        Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                val far = if (!d.pickedOrigin && board != null && d.origin != null) " · 여기서 ${TripFormat.distance(distanceMeters(d.origin.point, board.point))}" else ""
-                Text((if (board != null || d.pickedOrigin) "타는 역" else "출발하는 곳") + far, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.extra.muted)
-                Text(text, style = MaterialTheme.typography.titleLarge)
-            }
-            if (d.locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            else if (d.origin != null) Text("바꾸기", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.extra.muted)
+    val far = if (!d.pickedOrigin && board != null && d.origin != null) "여기서 ${TripFormat.distance(distanceMeters(d.origin.point, board.point))}" else null
+    TrackNode(origin, far, null, first, first.color, Modifier.clickable(role = Role.Button, onClickLabel = "타는 역 바꾸기", onClick = onPickOrigin)) {
+        Text(if (d.origin == null && !d.locating) "고르기" else "바꾸기", style = MaterialTheme.typography.labelMedium)
+    }
+    if (legs.isEmpty()) TrackNode(d.dest.name, null, first, null, ink)
+
+    val shownVias = mutableSetOf<Int>()
+    legs.forEachIndexed { i, leg ->
+        val line = lineOf(leg)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 20.dp).track(line, line, null, false, Color.Transparent).padding(start = TRACK_TEXT), verticalAlignment = Alignment.CenterVertically) {
+            val rail = leg.lineId?.let { network?.lines?.get(it) }
+            if (rail != null) LineMark(rail.name, line.color)
+            else if (!leg.walk) AppIcon(R.drawable.ic_bus, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp)
+            if (!leg.walk) Spacer(Modifier.width(8.dp))
+            Text(when {
+                leg.walk -> "걸어서 ${TripFormat.distance(leg.meters)}"
+                leg.free -> "버스·택시로 ${TripFormat.distance(leg.meters)}"
+                else -> (leg.next?.takeIf { leg.stops > 1 }?.let { "$it 방향 · " } ?: "") + "${leg.stops}역"
+            }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val last = i == legs.lastIndex
+        val below = legs.getOrNull(i + 1)?.let(::lineOf)
+        val via = if (last) -1 else d.vias.indices.firstOrNull { it !in shownVias && d.vias[it].name == leg.to } ?: -1
+        if (via >= 0) shownVias += via
+        val note = when {
+            !last -> if (leg.free || legs[i + 1].free) "내려서 이동" else "환승"
+            o!!.kind == RouteKind.DIRECT -> "남은 거리로 알려드려요"
+            o.walkToDestMeters > 150 -> "내려서 ${TripFormat.distance(o.walkToDestMeters)} 걸어요"
+            else -> null
+        }
+        TrackNode(leg.to, note, line, below, if (last) ink else below?.color ?: line.color) {
+            if (via >= 0) IconButton(onClick = { onRemoveVia(via) }) { AppIcon(R.drawable.ic_close, "${leg.to} 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
+        }
+    }
+    // 노선도에 드러나지 않은 갈아탈 곳(길을 못 찾았을 때 포함)도 뺄 수 있어야 한다
+    d.vias.forEachIndexed { i, v ->
+        if (i !in shownVias) Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp + TRACK_TEXT, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${v.name}에서 갈아타기", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = { onRemoveVia(i) }) { AppIcon(R.drawable.ic_close, "${v.name} 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
         }
     }
 }
 
 @Composable
-private fun OptionCard(o: JourneyOption, d: Draft, network: SubwayNetwork?, first: Boolean, selected: Boolean, onSelect: () -> Unit) {
-    val accent = MaterialTheme.colorScheme.primary
-    Card(Modifier.semantics { this.selected = selected }.then(if (selected) Modifier.border(2.dp, accent, MaterialTheme.shapes.large) else Modifier), onClick = onSelect) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(if (o.usesRail) R.drawable.ic_subway else R.drawable.ic_bus, null, tint = if (selected) accent else MaterialTheme.extra.muted, size = 22.dp)
-                Spacer(Modifier.width(10.dp))
-                val name = when {
-                    o.kind == RouteKind.DIRECT -> "버스·택시로 바로"
-                    o.kind == RouteKind.FEWEST_TRANSFERS && !first -> "환승 적은 지하철"
-                    else -> "지하철"
-                }
-                Text(name + if (o.usesRail) (if (o.transfers == 0) " · 환승 없음" else " · 환승 ${o.transfers}번") else "", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                // 버스는 노선을 모르므로 시간을 말하지 않는다
-                Text(if (o.kind == RouteKind.DIRECT) TripFormat.distance(o.plan.totalMeters) else "약 ${TripFormat.minutes(o.totalSeconds)}", style = MaterialTheme.typography.titleMedium)
-            }
-            if (!selected) return@Column
-            Spacer(Modifier.height(12.dp))
-            if (o.kind == RouteKind.DIRECT) {
-                Text("타는 버스와 상관없이, ${d.dest.name}까지 남은 직선거리로 알려드려요.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                return@Column
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                o.plan.legViews().forEach { leg ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val line = leg.lineId?.let { network?.lines?.get(it) }
-                        if (line != null) LineBadge(line.name, lineColor(line.color)) else LineBadge(if (leg.walk) "걷기" else "버스", MaterialTheme.colorScheme.secondary)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(if (leg.free) "${leg.to}까지" else "${leg.from} → ${leg.to}", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(if (leg.free) TripFormat.distance(leg.meters) else "${leg.stops}역" + (leg.next?.takeIf { leg.stops > 1 }?.let { " · $it 방향" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
-                        }
-                    }
-                }
-                val walkMin = ((o.totalSeconds - o.plan.totalSeconds) / 60).toInt()
-                if (walkMin >= 3) Text("역까지 오가는 약 ${walkMin}분을 더한 시간이에요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
-                if (o.walkToDestMeters > 150) Text("${o.plan.destination.name}에서 내려 ${TripFormat.distance(o.walkToDestMeters)} 걸어요", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+private fun TrackNode(name: String, note: String?, above: TrackLine?, below: TrackLine?, color: Color, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp).track(above, below, color, true, MaterialTheme.colorScheme.background).padding(start = TRACK_TEXT),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, maxLines = 1, modifier = Modifier.padding(start = 8.dp)) }
         }
+        trailing()
+    }
+}
+
+/** 고르지 않은 방법은 한 줄로만. 누르면 위 노선도가 그 길로 바뀐다. */
+@Composable
+private fun OtherOption(o: JourneyOption, d: Draft, onSelect: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClickLabel = "이 길로 바꾸기", onClick = onSelect).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        val name = when {
+            o.kind == RouteKind.DIRECT -> "버스·택시로 바로"
+            o.transfers == 0 -> "지하철, 환승 없음"
+            o.transfers < (d.option?.transfers ?: 0) -> "환승이 적은 지하철, ${o.transfers}번"
+            else -> "지하철, 환승 ${o.transfers}번"
+        }
+        Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(if (o.kind == RouteKind.DIRECT) TripFormat.distance(o.plan.totalMeters) else "약 ${TripFormat.minutes(o.totalSeconds)}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
