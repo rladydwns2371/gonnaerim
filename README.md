@@ -60,7 +60,7 @@ JDK 17, Android SDK 36이 필요합니다.
 ```
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
-Windows + 비ASCII 경로에서는 `bash scripts/dev.sh ci`(G: 가상 드라이브로 우회, [F-001](docs/FEEDBACK.md)).
+Windows + 비ASCII 경로에서는 `bash scripts/dev.sh ci`(가상 드라이브로 우회, [F-001](docs/FEEDBACK.md)).
 지하철 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py`.
 
 ## 보안 · CI

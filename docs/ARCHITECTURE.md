@@ -11,7 +11,8 @@
 | DI | 수동(Application 컨테이너) | 객체 5개 수준 |
 | 지하철 데이터 | OSM 추출 → `assets/subway.json`(110KB, 38노선·980역) | 무료·오프라인·키 불필요. ODbL 표기 |
 | 장소 검색 | 기기 Geocoder | 무료, 키 불필요. 정확도는 제한적(P2: Kakao Local via 프록시) |
-| 지도 | 타일 없는 경로 약도 + 지도 앱 연결(geo:) | 핵심 가치가 "지도를 안 봐도 됨". 키·비용·위치 노출 없음(D-015) |
+| 버스정류장 데이터 | 국토교통부 CSV → `assets/busstops.bin`(약 20.6만 곳) | 무료·오프라인. 검색 화면을 열 때만 읽는다(D-032) |
+| 지도 | 내릴 곳 고르기: MapLibre + OpenFreeMap. 이동 화면: 타일 없는 경로 약도 + 지도 앱 연결(geo:) | 키·비용 없음. 인터넷은 고를 때만 쓰고 이동 중에는 쓰지 않음(D-015·D-031) |
 | 서버 | 없음 | 운영비 0원. 실시간 API 도입 시 Cloudflare Workers 프록시(research/TECH_FEASIBILITY.md) |
 
 ## 구조
@@ -21,6 +22,7 @@ app/src/main/kotlin/com/gonnaerim/app/
 │   ├── Geo.kt            거리·선분 투영
 │   ├── Trip.kt           TripPlan/TripStop/AlertSettings (직렬화)
 │   ├── SubwayNetwork.kt  노선망, 검색(초성), 다익스트라 경로(환승 비용)
+│   ├── BusStops.kt       번들 정류장: 이름·번호 검색(길 양쪽 묶기), 화면 안/가까운 정류장
 │   ├── JourneyPlanner.kt 출발지·목적지 → 경로 후보(지하철·버스·섞어서)
 │   ├── TripSuggester.kt  저장한 길 중 지금 갈 만한 길 고르기
 │   ├── ProgressEngine.kt 위치/시간 → 진행률·남은 역·ETA·신뢰도, 상태 직렬화
@@ -31,7 +33,7 @@ app/src/main/kotlin/com/gonnaerim/app/
 ├── location/        LocationTracker(Fused/플랫폼, 적응형 간격)
 ├── service/         TripService(FGS), TripActionReceiver(알림 버튼), TripStatusHolder(StateFlow)
 ├── notify/          채널, 진행 알림(ProgressStyle/Live Update), 알림 문구, AlertPlayer(알람음·진동·TTS)
-└── ui/              AppViewModel, AppRoot(화면 전환·권한), screens/, theme/
+└── ui/              AppViewModel, AppRoot(화면 전환·권한), StopMap(정류장 지도), screens/, theme/
 ```
 
 ## 핵심 흐름

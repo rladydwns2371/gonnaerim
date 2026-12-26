@@ -1,10 +1,10 @@
 # 곧내림 (Gonnaerim) — 대중교통 하차 알림 Android 앱
 
-이동 중 진행 상황(남은 역·시간)을 알림/상태 표시줄에 띄우고, 내릴 역·환승역 직전에 알린다. 서버 없음, 위치는 기기 안에서만.
+이동 중 진행 상황(남은 역·시간)을 알림/상태 표시줄에 띄우고, 내릴 역·환승역 직전에 알린다. 서버 없음, 위치는 기기 안에서만(예외: "지도에서 고르기"를 열면 보는 지역이 지도 서버로 전달, D-031).
 
 ## 시작할 때
 1. `docs/PROGRESS.md`(현재 상태·다음 작업)를 먼저 읽는다. 필요한 문서만 그때 연다.
-2. 빌드/테스트는 반드시 `scripts/dev.sh` 사용(경로에 한글 → G: 드라이브 우회). `bash scripts/dev.sh test` / `build` / `ci`(테스트+lint+빌드, GitHub Actions와 동일) / `install`.
+2. 빌드/테스트는 반드시 `scripts/dev.sh` 사용(경로에 한글 → 가상 드라이브 우회, 워크트리마다 따로 연결됨). `bash scripts/dev.sh test` / `build` / `ci`(테스트+lint+빌드, GitHub Actions와 동일) / `install`.
 
 ## 규칙
 - 핵심 로직은 `app/src/main/kotlin/.../domain`(순수 Kotlin, Android 의존 금지) + 단위 테스트. 로직 변경 시 테스트 먼저/함께.
@@ -15,7 +15,7 @@
 - 추정값은 추정이라고 표시한다(Confidence). 잘못된 정보를 확정적으로 보여주지 않는다.
 - UI 문구는 짧은 해요체. 색·간격은 `ui/theme/Theme.kt` 토큰만 사용(docs/DESIGN_SYSTEM.md).
 - 의존성 추가는 이유를 DECISIONS.md에 한 줄로 남긴다. DI 프레임워크·Room은 쓰지 않는다(규모 대비 과함).
-- 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py` (ODbL 출처 표기 유지).
+- 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py` (ODbL 출처 표기 유지). 버스정류장은 `scripts/build_bus_stops.py`(연 1회).
 
 ## 기록
 - 작업 끝: PROGRESS.md 갱신, 의미 있는 결정은 DECISIONS.md, 실수·피드백은 FEEDBACK.md(재발 방지책 포함), 기능 상태는 FEATURES.md.
