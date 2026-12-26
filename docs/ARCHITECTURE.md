@@ -21,8 +21,10 @@ app/src/main/kotlin/com/gonnaerim/app/
 │   ├── Geo.kt            거리·선분 투영
 │   ├── Trip.kt           TripPlan/TripStop/AlertSettings (직렬화)
 │   ├── SubwayNetwork.kt  노선망, 검색(초성), 다익스트라 경로(환승 비용)
+│   ├── JourneyPlanner.kt 출발지·목적지 → 경로 후보(지하철·버스·섞어서)
+│   ├── TripSuggester.kt  저장한 길 중 지금 갈 만한 길 고르기
 │   ├── ProgressEngine.kt 위치/시간 → 진행률·남은 역·ETA·신뢰도, 상태 직렬화
-│   ├── AlertPolicy.kt    준비/도착 알림 시점, 중복 방지 키
+│   ├── AlertPolicy.kt    미리/내릴 때 알림 시점, 중복 방지, 되돌리기, 지나침 감지
 │   └── metrics/          분석 이벤트(AppEvent)·허용 목록(EventPrivacy)·광고 배치(AdPolicy)
 ├── metrics/         Telemetry: 이벤트 단일 입구(현재 기기 밖 전송 없음)
 ├── data/            DataStore(PrefsStore), ActiveTripStore(AtomicFile)
@@ -33,16 +35,17 @@ app/src/main/kotlin/com/gonnaerim/app/
 ```
 
 ## 핵심 흐름
-1. 사용자가 목적지 선택 → `AppViewModel`이 현재 위치로 가까운 역 자동 선택 → `SubwayNetwork.route()` → `TripPlan`.
+1. 홈 추천 길에서 바로 출발(`TripSuggester`), 또는 목적지 선택 → `JourneyPlanner.suggest()` → `TripPlan`. 바로가기는 `MainActivity`의 EXTRA_ROUTE로 같은 길을 탄다.
 2. 출발: `TripService.start()`가 `ActiveTrip`을 파일에 저장 후 FGS 시작(화면이 보일 때만 → while-in-use 권한으로 충분).
 3. 서비스: 위치 수신 시 `ProgressEngine.onFix`, 5초마다 `progressAt(now)` → `AlertPolicy.evaluate` → 알림/알람 → 상태 저장(15초 또는 알림 시) → 진행 알림 갱신(문구가 바뀔 때만).
 4. 위치 간격: 남은 6분 또는 3km 이내 4초, 그 외 10초.
-5. 종료: 사용자 종료, 도착 3분 후 자동, 4시간 초과 시 자동. 종료 시 위치 해제·상태 파일 삭제.
+5. 알람: `AlertPlayer`(소리·진동·볼륨 버튼) + 팝업을 다시 띄움. 끄기는 알림 버튼·본문(`SilenceActivity`)·앱 화면(`RingScreen`)·볼륨 버튼이 모두 같은 동작.
+6. 종료: 사용자 종료, 위치로 도착 확인된 뒤 자동, 4시간 초과 시 자동. 종료 시 위치 해제·상태 파일 삭제.
 
 ## 위치 추정 전략
-- **지하철**: 역 사이 직선 구간에 GPS 투영(오차 300m 이하만, 경로 1.5km 이탈 시 무시, 앞쪽 구간만 탐색). 신호가 60초 이상 없으면 마지막 기준점에서 예상 소요 시간(거리/11m/s + 정차 30초, 환승 300초)으로 추정 → `ESTIMATED` 표시, 알림을 60초 일찍. 사용자가 역을 눌러 기준점 보정 가능.
+- **지하철**: 역 사이 직선 구간에 GPS 투영(오차 300m 이하만, 경로 1.5km 이탈 시 무시, 앞쪽 구간만 탐색). 신호가 끊기면 달리던 대로 이어 보다가 60초 뒤부터 `ESTIMATED`로 표시하고, 불확실한 만큼 일찍 알린다(D-022·D-023). 첫 역에서는 걷고 기다리는 시간을 더하고, 기지국 위치는 추정 범위를 좁히는 데만 쓴다. 사용자가 역을 눌러 기준점 보정 가능.
 - **지점(버스 등)**: 목적지까지 직선 거리. 속도 EMA로 ETA. 추정하지 않음(지상 구간 가정).
-- **위치 튐**: 오차 범위를 넘는 50m/s 초과 이동 거부, 실측 기준점 대비 400m 초과 역행 거부.
+- **위치 튐**: 오차 범위를 넘는 65m/s 초과 이동과 400m 초과 역행은 거부. 단, 거부한 위치들이 서로 이어지면 다시 믿는다(F-012·F-025).
 
 ## 복구
 - `START_STICKY` + `ActiveTripStore`. 프로세스 재시작 시 저장된 엔진 상태·발송한 알림 키로 이어서 진행(중복 알림 없음).

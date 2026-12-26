@@ -30,15 +30,18 @@ data class TripStop(
 
 @Serializable
 data class AlertSettings(
-    /** 지하철: 도착/환승 N역 전에 준비 알림 */
-    val stopsBefore: Int = 1,
-    /** 지점 모드: 도착 N분 전에 준비 알림 */
-    val minutesBefore: Int = 3,
-    /** 도착 시 무음 모드에서도 울리는 알람음 */
+    /** 미리 알림(짧은 진동): 지하철은 N역 전, 버스 등 좌표 구간은 [earlyMeters] 안. 0이면 끔 */
+    val earlyStops: Int = 2,
+    /** 내릴 때 알림을 조금 더 일찍(지하철: 앞 역에 들어설 때부터) */
+    val roomy: Boolean = false,
+    /** 내릴 때 무음 모드에서도 울리는 알람음 */
     val alarmSound: Boolean = true,
     /** 이어폰 연결 시 음성 안내 */
     val speak: Boolean = true,
-)
+) {
+    /** 좌표 구간의 미리 알림 거리(직선). 시간이 아니라 거리로 정해 속도에 따라 들쭉날쭉하지 않게 한다. */
+    val earlyMeters: Double get() = when (earlyStops) { 0 -> 0.0; 1 -> 700.0; 2 -> 1_200.0; else -> 2_000.0 }
+}
 
 @Serializable
 data class TripPlan(

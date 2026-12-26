@@ -95,28 +95,36 @@ class SubwayNetwork(data: SubwayDataDto) {
     fun nearest(p: GeoPoint, limit: Int = 5): List<Pair<Station, Double>> =
         stations.values.map { it to distanceMeters(p, it.point) }.sortedBy { it.second }.take(limit)
 
+    /** 두 역을 잇는 예상 최소 시간 경로. */
+    fun route(fromId: String, toId: String): SubwayRoute? =
+        if (fromId == toId) null else routeBetween(mapOf(fromId to 0.0), mapOf(toId to 0.0))
+
     /**
-     * 소요 시간 최소 경로(다익스트라). 상태 = (역, 노선). 노선이 바뀌면 환승 비용을 더한다.
-     * 운행 시간표 없이 거리 기반으로 추정하므로 결과 시간은 "예상"이다.
+     * 여러 출발역·도착역 후보 중 전체 비용이 가장 작은 경로(다익스트라). 상태 = (역, 노선).
+     * [sources]/[targets]의 값은 그 역까지 가는/그 역에서 나가는 데 드는 시간(초).
+     * [transferCost]를 크게 주면 환승이 적은 경로를 찾는다. 결과 시간은 실제 환승 시간 기준의 "예상"이다.
      */
-    fun route(fromId: String, toId: String): SubwayRoute? {
-        if (fromId == toId || fromId !in stations || toId !in stations) return null
+    fun routeBetween(sources: Map<String, Double>, targets: Map<String, Double>, transferCost: Double = TRANSFER_SECONDS): SubwayRoute? {
         data class State(val station: String, val line: String)
         val dist = HashMap<State, Double>()
         val prev = HashMap<State, State>()
         val pq = MinHeap<State>()
-        for (lineId in stations.getValue(fromId).lineIds) {
-            val s = State(fromId, lineId); dist[s] = 0.0; pq.add(0.0, s)
+        for ((id, cost) in sources) for (lineId in stations[id]?.lineIds.orEmpty()) {
+            val s = State(id, lineId)
+            if (cost < (dist[s] ?: Double.MAX_VALUE)) { dist[s] = cost; pq.add(cost, s) }
         }
         var goal: State? = null
+        var goalCost = Double.MAX_VALUE
         while (pq.isNotEmpty()) {
             val (d, s) = pq.poll()
+            if (d >= goalCost) break
             if (d > (dist[s] ?: Double.MAX_VALUE)) continue
-            if (s.station == toId) { goal = s; break }
+            // 출발역 그대로 도착인 경로(열차를 타지 않음)는 제외
+            targets[s.station]?.let { if (s in prev && d + it < goalCost) { goal = s; goalCost = d + it } }
             // 같은 역에서 다른 노선으로 환승
             for (other in stations.getValue(s.station).lineIds) {
                 if (other == s.line) continue
-                val n = State(s.station, other); val nd = d + TRANSFER_SECONDS
+                val n = State(s.station, other); val nd = d + transferCost
                 if (nd < (dist[n] ?: Double.MAX_VALUE)) { dist[n] = nd; prev[n] = s; pq += nd to n }
             }
             for (e in adjacency[s.station].orEmpty()) {
@@ -140,7 +148,10 @@ class SubwayNetwork(data: SubwayDataDto) {
             if (curStations.lastOrNull()?.id != station.id) curStations += station
         }
         legs += RouteLeg(lines.getValue(curLine), curStations)
-        return SubwayRoute(legs.filter { it.stations.size >= 2 }, dist.getValue(end))
+        val ridden = legs.filter { it.stations.size >= 2 }
+        if (ridden.isEmpty()) return null
+        val ride = ridden.sumOf { leg -> leg.stations.zipWithNext().sumOf { (a, b) -> segmentSeconds(distanceMeters(a.point, b.point)) } }
+        return SubwayRoute(ridden, ride + (ridden.size - 1) * TRANSFER_SECONDS)
     }
 
     fun toTripPlan(route: SubwayRoute, alerts: AlertSettings = AlertSettings()): TripPlan {
@@ -178,10 +189,18 @@ class SubwayNetwork(data: SubwayDataDto) {
         const val TRANSFER_SECONDS = 300.0
         /** 정차 시간 */
         const val DWELL_SECONDS = 30.0
-        /** 역간 평균 주행 속도(가감속 포함) 약 40km/h */
-        const val RUN_SPEED_MPS = 11.0
+        /** 역 사이 직선거리 → 선로 길이 보정 */
+        const val TRACK_FACTOR = 1.1
+        const val ACCEL_MPS2 = 0.8
 
-        fun segmentSeconds(meters: Double) = DWELL_SECONDS + meters / RUN_SPEED_MPS
+        /**
+         * 역 하나를 가는 예상 시간. 역 간격이 넓은 노선(신분당선·공항철도·GTX)일수록 순항 속도가 높다.
+         * 상수는 공개된 소요 시간 7구간에 맞췄다(DECISIONS D-022, BundledDataTest). 시간표가 아니라 추정이다.
+         */
+        fun segmentSeconds(meters: Double): Double {
+            val cruise = (16.0 + (meters / 1000 - 1.1).coerceAtLeast(0.0) * 2.5).coerceAtMost(33.0)
+            return DWELL_SECONDS + meters * TRACK_FACTOR / cruise + cruise / ACCEL_MPS2
+        }
 
         private val json = Json { ignoreUnknownKeys = true }
         fun parse(text: String) = SubwayNetwork(json.decodeFromString(SubwayDataDto.serializer(), text))

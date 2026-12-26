@@ -27,6 +27,9 @@ fun Context.hasLocationPermission(): Boolean =
     ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+fun Context.hasPreciseLocation(): Boolean =
+    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
 fun Location.toFix(): LocationFix = LocationFix(
     point = GeoPoint(latitude, longitude),
     accuracyM = if (hasAccuracy()) accuracy else 999f,
@@ -84,17 +87,29 @@ class LocationTracker(private val context: Context, private val onFix: (Location
     }
 
     companion object {
+        /** 이미 알고 있는 최근 위치(기다리지 않는다). 권한이 없거나 오래됐으면 null. */
+        @SuppressLint("MissingPermission")
+        suspend fun recentLocation(context: Context, maxAgeMs: Long): LocationFix? {
+            if (!context.hasLocationPermission()) return null
+            if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) return null
+            return runCatching {
+                withTimeoutOrNull(300) { LocationServices.getFusedLocationProviderClient(context).lastLocation.await()?.toFix() }
+            }.getOrNull()?.takeIf { System.currentTimeMillis() - it.timeMs < maxAgeMs && it.accuracyM <= 500f }
+        }
+
         /** 현재 위치 1회. 권한이 없거나 시간 내에 못 받으면 null. */
         @SuppressLint("MissingPermission")
-        suspend fun currentLocation(context: Context, timeoutMs: Long = 12_000): LocationFix? {
+        suspend fun currentLocation(context: Context, timeoutMs: Long = 8_000): LocationFix? {
             if (!context.hasLocationPermission()) return null
             return withTimeoutOrNull(timeoutMs) {
                 val gms = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
                 if (gms) {
                     val client = LocationServices.getFusedLocationProviderClient(context)
+                    // 방금 받은 위치가 있으면 기다리지 않는다(이동 중에는 1분이면 한 역이 지나므로 짧게)
+                    client.lastLocation.await()?.toFix()?.let { if (System.currentTimeMillis() - it.timeMs < 15_000 && it.accuracyM <= 200f) return@withTimeoutOrNull it }
                     val req = CurrentLocationRequest.Builder()
                         .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
-                        .setMaxUpdateAgeMillis(60_000)
+                        .setMaxUpdateAgeMillis(15_000)
                         .build()
                     (client.getCurrentLocation(req, null).await() ?: client.lastLocation.await())?.toFix()
                 } else {

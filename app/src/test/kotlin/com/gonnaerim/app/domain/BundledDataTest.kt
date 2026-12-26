@@ -39,6 +39,29 @@ class BundledDataTest {
         }
     }
 
+    @Test fun `estimated ride times stay close to published ones`() {
+        // 공개된 소요 시간(분). 출처와 보정 과정은 docs/DECISIONS.md D-022
+        fun minutes(vararg names: String): Double {
+            val st = names.map { net.stations.getValue(id(it)) }
+            return st.zipWithNext().sumOf { (a, b) -> net.route(a.id, b.id)!!.totalSeconds } / 60
+        }
+        fun check(label: String, real: Double, est: Double) = assertTrue("$label $est vs $real", est in real * 0.75..real * 1.2)
+        check("강남-미금", 19.0, minutes("강남", "미금"))
+        check("신사-광교", 42.0, minutes("신사", "광교"))
+        check("수서-동탄", 20.0, minutes("수서", "동탄"))
+    }
+
+    @Test fun `journey planner only needs the final destination`() {
+        val p = JourneyPlanner(net)
+        val gangnam = net.stations.getValue(id("강남"))
+        val dest = net.stations.getValue(id("홍대입구"))
+        val o = p.suggest(Spot("현재 위치", GeoPoint(gangnam.point.lat + 0.002, gangnam.point.lon)), Spot(dest.name, dest.point, dest.id))
+        assertEquals("강남", o.first().plan.stops.first().name)
+        assertEquals("홍대입구", o.first().plan.destination.name)
+        assertEquals(RouteKind.FASTEST, o.first().kind)
+        assertTrue(o.minOf { if (it.usesRail) it.transfers else 99 } == 0) // 2호선 직통이 제안에 있다
+    }
+
     @Test fun `busan network is routable`() {
         assertNotNull(net.route(id("서면", "부산"), id("부산", "부산")))
     }

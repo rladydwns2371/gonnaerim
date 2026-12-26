@@ -10,7 +10,7 @@ import java.io.File
 
 class MetricsTest {
     private fun allEvents(): List<AppEvent> = buildList {
-        add(AppEvent.OnboardingComplete); add(AppEvent.FavoriteSaved); add(AppEvent.FeedbackOpen); add(AppEvent.IosInterestOpen)
+        add(AppEvent.FavoriteSaved); add(AppEvent.FeedbackOpen); add(AppEvent.IosInterestOpen)
         for (m in TripMode.entries) for (legs in 0..5) for (stops in listOf(0, 3, 4, 7, 8, 15, 16, 60)) for (s in StartSource.entries)
             add(AppEvent.TripStart(m, legs, stops, s))
         for (t in AlertType.entries) for (tg in AppEvent.AlertFired.Target.entries) for (f in listOf(true, false)) for (e in listOf(true, false))
