@@ -65,6 +65,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
     val checks = remember(refresh) { SystemChecks.read(context) }
     val network by vm.network.collectAsStateWithLifecycle()
+    val stops by vm.stops.collectAsStateWithLifecycle()
     val a = settings.alerts
     var showPrivacy by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -136,6 +137,8 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
             Spacer(Modifier.height(16.dp))
             Text("지하철 노선·역 데이터 ${network?.attribution ?: "© OpenStreetMap contributors (ODbL 1.0)"} · 기준일 ${network?.version ?: "-"}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            Text("버스정류장 데이터 국토교통부 전국 버스정류장 위치정보(공공데이터포털)${stops?.version?.let { " · 기준일 $it" }.orEmpty()}\n지도 © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · MapLibre",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
             Text("곧내림 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
             Spacer(Modifier.height(32.dp))
         }
@@ -150,7 +153,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
 }
 
 const val PRIVACY_SUMMARY = "곧내림은 사용자가 이동을 시작한 동안에만 위치를 사용하고, 위치는 이 기기 안에서 남은 거리 계산에만 쓰입니다. " +
-    "위치·검색어·이동 기록을 서버로 보내지 않으며 계정도 없습니다. 장소·주소 검색은 기기의 기본 지오코딩 서비스(Google)를 통해 처리됩니다. " +
+    "내 위치·이동 기록을 서버로 보내지 않으며 계정도 없습니다. 지도에서 고르기를 열면 보고 있는 지역의 지도를 OpenFreeMap 서버에서 받아 오므로 그 지역과 인터넷 주소(IP)가 전달됩니다(이동 중에는 쓰지 않습니다). 장소·주소 검색은 기기의 기본 지오코딩 서비스(Google)를 통해 처리됩니다. " +
     "저장된 길과 이용 시각은 추천에만 쓰이고, 이 기기에만 저장되며 앱을 지우면 함께 삭제됩니다. " +
     "알림 정확도 기록을 켜면 역 이름과 알림 시각이 이 기기에 남고, 직접 공유할 때만 밖으로 나갑니다."
 
@@ -199,7 +202,7 @@ private fun feedbackIntent(): Intent = Intent(Intent.ACTION_SENDTO, Uri.parse("m
     putExtra(Intent.EXTRA_TEXT, "\n\n---\n곧내림 ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}")
 }
 
-private fun openSafely(context: Context, intent: Intent) {
+internal fun openSafely(context: Context, intent: Intent) {
     try { context.startActivity(intent) } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "열 수 있는 앱이 없어요", Toast.LENGTH_SHORT).show()
     }

@@ -9,6 +9,8 @@ import com.gonnaerim.app.GonnaerimApp
 import com.gonnaerim.app.data.SavedLeg
 import com.gonnaerim.app.data.SavedRoute
 import com.gonnaerim.app.data.UserSettings
+import com.gonnaerim.app.domain.BusStops
+import com.gonnaerim.app.domain.StopGroup
 import com.gonnaerim.app.domain.AlertSettings
 import com.gonnaerim.app.domain.GeoPoint
 import com.gonnaerim.app.domain.JourneyOption
@@ -47,6 +49,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -55,11 +58,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
-data class Place(val name: String, val address: String, val point: GeoPoint)
+data class Place(val name: String, val address: String, val point: GeoPoint, val isStop: Boolean = false)
 
 data class SearchState(
     val query: String = "",
     val stations: List<Station> = emptyList(),
+    val stops: List<StopGroup> = emptyList(),
     val places: List<Place> = emptyList(),
     val placesLoading: Boolean = false,
     val placesError: String? = null,
@@ -69,6 +73,8 @@ data class SearchState(
 data class Draft(
     val dest: Spot,
     val address: String = "",
+    /** 버스정류장을 골랐다: 근처에 지하철역이 있어도 버스 길을 먼저 고른다 */
+    val byBus: Boolean = false,
     val vias: List<Spot> = emptyList(),
     /** 지금 위치(지하철역으로 직접 고르면 stationId가 있다) */
     val origin: Spot? = null,
@@ -125,6 +131,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _search = MutableStateFlow(SearchState())
     val search: StateFlow<SearchState> = _search.asStateFlow()
     private var placeJob: Job? = null
+    private var stopJob: Job? = null
+
+    private val _stops = MutableStateFlow<BusStops?>(null)
+    val stops: StateFlow<BusStops?> = _stops.asStateFlow()
+    val herePoint: StateFlow<GeoPoint?> = here.map { it?.point }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /** 지도에서 찾는 동안은 보고 있는 곳에서 가까운 정류장을 먼저 보여준다 */
+    private var mapCenter: GeoPoint? = null
 
     private val _draft = MutableStateFlow<Draft?>(null)
     val draft: StateFlow<Draft?> = _draft.asStateFlow()
@@ -145,6 +158,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (System.currentTimeMillis() - shownAt < HOME_SETTLE_MS) homeHere.value = HomeHere(it)
             }
         }
+    }
+
+    /** 지도에 표시할 내 위치만 새로 받는다(홈 순서는 건드리지 않는다). */
+    fun locateMe() {
+        if (freshHere() == null) viewModelScope.launch { LocationTracker.currentLocation(getApplication())?.let { here.value = it } }
+    }
+
+    fun setMapCenter(p: GeoPoint?) { mapCenter = p }
+
+    /** 정류장 데이터를 미리 읽어 둔다. 검색 화면을 열 때 부른다. */
+    fun loadStops() {
+        if (_stops.value == null) viewModelScope.launch { _stops.value = runCatching { g.busStops.await() }.getOrNull() }
     }
 
     private fun freshHere(): LocationFix? = here.value?.takeIf { System.currentTimeMillis() - it.timeMs < HERE_VALID_MS }
@@ -211,7 +236,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- 검색(목적지·갈아탈 곳 공용) ----
     fun setQuery(q: String) {
         val net = _network.value
-        _search.update { it.copy(query = q, stations = net?.search(q, 20).orEmpty(), places = emptyList(), placesError = null, placesLoading = q.trim().length >= 2) }
+        _search.update { it.copy(query = q, stations = net?.search(q, 20).orEmpty(), stops = emptyList(), places = emptyList(), placesError = null, placesLoading = q.trim().length >= 2) }
+        stopJob?.cancel()
+        if (q.trim().length >= 2) stopJob = viewModelScope.launch {
+            delay(150)
+            val all = _stops.filterNotNull().first()
+            val found = withContext(Dispatchers.Default) { all.search(q, mapCenter ?: here.value?.point, MAX_STOP_RESULTS) }
+            _search.update { if (it.query == q) it.copy(stops = found) else it }
+        }
         placeJob?.cancel()
         if (q.trim().length >= 2) placeJob = viewModelScope.launch { delay(450); searchPlaces(q.trim()) }
     }
@@ -248,11 +280,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }.distinctBy { it.address }
     } }
 
-    fun clearSearch() { placeJob?.cancel(); _search.value = SearchState() }
+    fun clearSearch() { placeJob?.cancel(); stopJob?.cancel(); _search.value = SearchState() }
 
     // ---- 이동 준비 ----
     fun chooseStation(st: Station) = open(Draft(dest = Spot(st.name, st.point, st.id)))
-    fun choosePlace(p: Place) = open(Draft(dest = Spot(p.name, p.point), address = p.address))
+    fun choosePlace(p: Place) = open(Draft(dest = Spot(p.name, p.point), address = p.address, byBus = p.isStop))
 
     private fun open(d: Draft) {
         clearSearch()
@@ -310,7 +342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val list = withContext(Dispatchers.Default) { JourneyPlanner(net).suggest(origin, d.dest, d.vias) }
             _draft.update {
                 it?.copy(
-                    options = list, selected = 0, locating = false,
+                    options = list, selected = if (it.byBus) list.indexOfFirst { o -> o.kind == RouteKind.DIRECT }.coerceAtLeast(0) else 0, locating = false,
                     error = when {
                         list.isNotEmpty() -> null
                         distanceMeters(origin.point, d.dest.point) < TripPlan.SAME_PLACE_M -> "이미 ${d.dest.name} 근처예요"
@@ -398,6 +430,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val HERE_VALID_MS = 30_000L
         /** 장소 검색이 응답하지 않으면 계속 기다리게 두지 않는다 */
         private const val PLACE_TIMEOUT_MS = 8_000L
+        private const val MAX_STOP_RESULTS = 12
         private const val HOME_RECENT_MS = 10 * 60_000L
         private const val HOME_SETTLE_MS = 700L
         /** 저장된 길에서 이만큼 안에 있으면 그 길을 그대로 쓴다 */

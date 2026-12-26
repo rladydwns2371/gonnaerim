@@ -3,6 +3,7 @@ package com.gonnaerim.app
 import android.app.Application
 import com.gonnaerim.app.data.ActiveTripStore
 import com.gonnaerim.app.data.PrefsStore
+import com.gonnaerim.app.domain.BusStops
 import com.gonnaerim.app.domain.SubwayNetwork
 import com.gonnaerim.app.notify.NotificationChannels
 import com.gonnaerim.app.service.TripStatusHolder
@@ -18,6 +19,10 @@ class GonnaerimApp : Application() {
     lateinit var prefs: PrefsStore private set
     lateinit var activeTrips: ActiveTripStore private set
     lateinit var network: Deferred<SubwayNetwork> private set
+    /** 약 4MB라 앱을 켤 때가 아니라 내릴 곳을 찾기 시작할 때 읽는다. */
+    val busStops: Deferred<BusStops> by lazy {
+        appScope.async(Dispatchers.IO) { assets.open("busstops.bin").use { BusStops.parse(it.readBytes()) } }
+    }
 
     override fun onCreate() {
         super.onCreate()

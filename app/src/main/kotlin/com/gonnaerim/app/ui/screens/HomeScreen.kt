@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,8 @@ fun HomeScreen(vm: AppViewModel, onOpenSettings: () -> Unit, onStart: (RouteCard
     var searching by rememberSaveable { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<RouteCard?>(null) }
 
+    // 밖에서 검색어를 들고 들어온 경우에도, 검색어를 지웠다고 검색 화면이 닫히지 않게
+    LaunchedEffect(search.query.isNotBlank()) { if (search.query.isNotBlank()) searching = true }
     if (searching || search.query.isNotBlank()) {
         SearchScreen(vm, "어디서 내리세요?", onBack = { searching = false; vm.clearSearch() },
             onStation = { searching = false; vm.chooseStation(it) }, onPlace = { searching = false; vm.choosePlace(it) })

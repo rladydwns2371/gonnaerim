@@ -12,6 +12,7 @@ coroutines = "1.11.0"
 junit = "4.13.2"
 kotlin = "2.5.0"
 kotlinxSerialization = "1.13.0"
+maplibre = "13.8.1"
 playServicesLocation = "21.4.0"
 
 [libraries]
@@ -36,6 +37,7 @@ kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutine
 kotlinx-coroutines-play-services = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+maplibre-android = { module = "org.maplibre.gl:android-sdk-vulkan", version.ref = "maplibre" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 
 [plugins]

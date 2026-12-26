@@ -11,6 +11,11 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- 지도에서 내릴 곳을 고를 때 배경 지도를 받는 데만 쓴다. 이동 중에는 인터넷을 쓰지 않는다(D-031) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 지도 라이브러리가 끌고 오지만 쓰지 않는 권한 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
     <!-- 위치를 허용하지 않은 사용자가 고르면 시계 앱에 타이머를 맞춘다 -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 

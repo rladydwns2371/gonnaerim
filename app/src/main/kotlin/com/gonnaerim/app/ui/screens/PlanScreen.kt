@@ -94,7 +94,7 @@ fun PlanScreen(
     }
     if (addVia) {
         SearchScreen(vm, "어디서 갈아타세요?", onBack = { addVia = false; vm.clearSearch() },
-            onStation = { addVia = false; vm.addVia(Spot(it.name, it.point, it.id)) }, onPlace = { addVia = false; vm.addVia(Spot(it.name, it.point)) })
+            onStation = { addVia = false; vm.addVia(Spot(it.name, it.point, it.id)) }, onPlace = { addVia = false; vm.addVia(Spot(it.name, it.point)) }, mapAction = "여기서 갈아타기")
         return
     }
 
