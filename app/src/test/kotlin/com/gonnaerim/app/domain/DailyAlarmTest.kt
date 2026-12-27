@@ -9,43 +9,57 @@ import org.junit.Test
 class DailyAlarmTest {
     private val work = AlarmPlace("회사", 37.518, 127.0)
     private val home = AlarmPlace("집", 37.5, 127.0)
-    private val commute = DailyAlarm("a", "출근", setOf(1, 2, 3, 4, 5), AlarmLeg(work), AlarmLeg(home))
-    private fun left(weekday: Int, date: String = "d1", done: Set<String> = emptySet(), alarms: List<DailyAlarm> = listOf(commute)) = AlarmDay.left(alarms, weekday, date, done)
+    private fun alarm(id: String, dest: AlarmPlace, origin: AlarmPlace? = null) = DailyAlarm(id, id, setOf(1, 2, 3, 4, 5), listOf(AlarmStop(dest)), origin)
+    private val both = listOf(alarm("출근", work), alarm("퇴근", home))
+    private fun left(weekday: Int, date: String = "d1", done: Set<String> = emptySet(), alarms: List<DailyAlarm> = both) = AlarmDay.left(alarms, weekday, date, done)
 
-    @Test fun `고른 요일에 정한 횟수만큼 켜진다`() {
-        assertEquals(listOf(Direction.GO, Direction.BACK), left(1).map { it.direction })
-        assertEquals(2, commute.timesPerDay)
+    @Test fun `알림 하나는 고른 요일에 하루 한 번이고 복제한 만큼 더 울린다`() {
+        assertEquals(listOf("출근", "퇴근"), left(1).map { it.alarm.id })
         assertTrue(left(6).isEmpty())
-        assertEquals(1, left(1, alarms = listOf(commute.copy(back = null))).size)
-        assertTrue(left(1, alarms = listOf(commute.copy(enabled = false))).isEmpty())
+        assertEquals(3, left(1, alarms = both + both[0].copy(id = "학원")).size)
+        assertTrue(left(1, alarms = listOf(both[0].copy(enabled = false))).isEmpty())
     }
 
-    @Test fun `한 번 울린 방향은 그날 끝나고 다음 날 다시 켜진다`() {
+    @Test fun `울린 알림은 그날 끝나고 날짜가 바뀌면 다시 준비된다`() {
         val done = setOf(left(1).first().key)
-        assertEquals(listOf(Direction.BACK), left(1, done = done).map { it.direction })
+        assertEquals(listOf("퇴근"), left(1, done = done).map { it.alarm.id })
         assertEquals(2, left(2, date = "d2", done = done).size)
     }
 
-    @Test fun `집을 나서면 회사로 회사를 나서면 집으로 본다`() {
-        assertEquals("회사", AlarmDay.heading(left(1), home.point)!!.leg.dest.name)
-        // 아침 알림을 놓친 날에도 퇴근은 집으로
-        assertEquals("집", AlarmDay.heading(left(1), GeoPoint(37.5185, 127.0))!!.leg.dest.name)
-        // 다른 곳에서 나서면 아직 안 울린 것 중 갈 때 먼저
-        assertEquals("회사", AlarmDay.heading(left(1), GeoPoint(37.6, 127.1))!!.leg.dest.name)
-        val onlyGo = left(1, alarms = listOf(commute.copy(back = null)))
-        assertNull(AlarmDay.heading(onlyGo, GeoPoint(37.5185, 127.0)))
+    @Test fun `도착지 근처에서 나서면 그 알림이 아니고 출발지가 맞는 것이 먼저다`() {
+        // 출발지를 정하지 않아도 집에서는 출근, 회사에서는 퇴근
+        assertEquals("출근", AlarmDay.heading(left(1), home.point)!!.alarm.id)
+        assertEquals("퇴근", AlarmDay.heading(left(1), GeoPoint(37.5185, 127.0))!!.alarm.id)
+        assertNull(AlarmDay.heading(left(1, alarms = listOf(both[0])), GeoPoint(37.5185, 127.0)))
+        val cafe = GeoPoint(37.6, 127.1)
+        assertEquals("출근", AlarmDay.heading(left(1), cafe)!!.alarm.id)
+        val here = AlarmPlace("카페", cafe.lat, cafe.lon)
+        assertEquals("퇴근", AlarmDay.heading(left(1, alarms = listOf(both[0], alarm("퇴근", home, here))), cafe)!!.alarm.id)
+        // 출발지가 다르면 뒤로 밀릴 뿐, 하나뿐이면 켠다
+        assertEquals("퇴근", AlarmDay.heading(left(1, alarms = listOf(alarm("출근", work, home), both[1])), cafe)!!.alarm.id)
+        assertEquals("출근", AlarmDay.heading(left(1, alarms = listOf(alarm("출근", work, home))), cafe)!!.alarm.id)
+    }
+
+    @Test fun `갈 때와 올 때가 함께 있던 예전 알림은 둘로 나눠 옮긴다`() {
+        val old = LegacyAlarm("a", "출근", setOf(1), LegacyAlarm.Leg(work, byBus = true, vias = listOf(AlarmPlace("가까운 곳", 37.515, 127.0), AlarmPlace("먼 곳", 37.505, 127.0))), LegacyAlarm.Leg(home), enabled = false)
+        val (go, back) = old.toAlarms()
+        assertEquals(listOf("먼 곳", "가까운 곳", "회사"), go.stops.map { it.place.name })
+        assertTrue(go.stops.all { it.byBus })
+        assertEquals(listOf("집", "퇴근", "회사"), listOf(go.origin!!.name, back.name, back.origin!!.name))
+        assertFalse(go.enabled || back.enabled)
+        assertEquals(1, old.copy(back = null).toAlarms().size)
     }
 
     @Test fun `가는 쪽을 잘못 짚었으면 바꾼다`() {
         val (go, back) = left(1) // 회사는 북쪽 2km, 집은 출발한 곳
         val d = WrongWayDetector()
-        val at = { km: Double, sec: Int -> d.onFix(fix(km, sec), back.leg.dest.point, listOf(go)) }
+        val at = { km: Double, sec: Int -> d.onFix(fix(km, sec), back.dest.point, listOf(go)) }
         assertNull(at(0.2, 0)); assertNull(at(0.6, 30))
         assertEquals(go, at(0.8, 60))
         // 잠깐 멀어져도 다른 곳에 가까워지는 것이 아니면 그대로
         val e = WrongWayDetector()
-        e.onFix(fix(0.0, 0), back.leg.dest.point, listOf(go))
-        assertNull(e.onFix(LocationFix(GeoPoint(37.49, 127.0), 20f, 60_000), back.leg.dest.point, listOf(go)))
+        e.onFix(fix(0.0, 0), back.dest.point, listOf(go))
+        assertNull(e.onFix(LocationFix(GeoPoint(37.49, 127.0), 20f, 60_000), back.dest.point, listOf(go)))
     }
 
     @Test fun `한곳에 오래 머물면 가는 길이 아니었다고 본다`() {
@@ -88,15 +102,51 @@ class DailyAlarmTest {
     private fun place(id: String) = TestFixtures.network.stations.getValue(id).let { AlarmPlace(it.name, it.point.lat, it.point.lon, it.id) }
 
     @Test fun `지하철로 가면 환승역도 알림 지점이 된다`() {
-        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.1), AlarmLeg(place("b4")), AlertSettings())
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.1), listOf(AlarmStop(place("b4"))), AlertSettings())
         assertEquals("사과", p.destination.name)
         assertEquals(listOf("다리역", "사과"), p.alertStopIndices.map { p.stops[it].name })
     }
 
-    @Test fun `울릴 곳을 더한 순서가 뒤바뀌어도 지나는 순서대로 알린다`() {
-        fun at(name: String, km: Double) = AlarmPlace(name, TestFixtures.pointNorth(km).lat, 127.0)
-        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), AlarmLeg(place("a4"), byBus = true, vias = listOf(at("둘째", 2.0), at("첫째", 1.0))), AlertSettings())
-        assertEquals(listOf("첫째", "둘째", "라온"), p.alertStopIndices.map { p.stops[it].name })
+    /** 다리역까지 지하철, 거기서 버스로 북동쪽 교회까지 */
+    private val church = AlarmPlace("교회", TestFixtures.LAT0 + 2 * TestFixtures.STEP, 127.0 + 0.0339)
+    private val railThenBus = listOf(AlarmStop(place("x")), AlarmStop(church, byBus = true))
+
+    @Test fun `곳마다 지하철과 버스를 따로 정한다`() {
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), railThenBus, AlertSettings())
+        assertEquals(listOf("다리역", "교회"), p.alertStopIndices.map { p.stops[it].name })
+        assertEquals(listOf(false, false, true), (0 until p.stops.lastIndex).map { p.segmentIsFree(it) })
+        val back = AlarmPlanner.plan(TestFixtures.network, church.point, listOf(AlarmStop(place("x"), byBus = true), AlarmStop(place("a1"))), AlertSettings())
+        assertEquals(listOf("다리역", "가산"), back.alertStopIndices.map { back.stops[it].name })
+        assertEquals(listOf(true, false, false), (0 until back.stops.lastIndex).map { back.segmentIsFree(it) })
+    }
+
+    @Test fun `지하철에서 버스로 갈아타며 두 곳 모두에서 울린다`() {
+        val plan = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), railThenBus, AlertSettings())
+        val e = ProgressEngine(plan, EngineState(startMs = 0, auto = true))
+        val fired = mutableSetOf<String>()
+        val rang = mutableListOf<String>()
+        for (sec in 0..900 step 5) {
+            // 지하철 2km → 5분 기다림 → 버스 3km
+            val rail = (sec * 0.013).coerceAtMost(2.0)
+            val bus = ((sec - 455) * 0.009).coerceIn(0.0, 3.0)
+            val at = GeoPoint(TestFixtures.pointNorth(rail).lat, 127.0 + 0.0113 * bus)
+            e.onFix(LocationFix(at, 10f, sec * 1000L, if (sec in 155..455) 0f else 10f))
+            AlertPolicy.evaluate(e, e.progressAt(sec * 1000L), fired).forEach { fired += AlertPolicy.keysToRecord(it); if (it.type == AlertType.ARRIVE) rang += plan.stops[it.stopIndex].name }
+        }
+        assertEquals(listOf("다리역", "교회"), rang)
+    }
+
+    @Test fun `갈아타는 곳 바로 옆에서 나서면 그곳은 건너뛴다`() {
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(2.2), railThenBus, AlertSettings())
+        assertEquals(listOf("교회"), p.alertStopIndices.map { p.stops[it].name })
+    }
+
+    @Test fun `노선을 벗어나 거리로 바꿔도 아직 안 지난 갈아타는 곳은 남는다`() {
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), railThenBus, AlertSettings())
+        assertEquals(railThenBus, AlarmPlanner.remaining(p, 500.0, railThenBus))
+        assertEquals(railThenBus.drop(1), AlarmPlanner.remaining(p, 2_500.0, railThenBus))
+        val q = AlarmPlanner.byDistance(TestFixtures.pointNorth(0.5), railThenBus, AlertSettings())
+        assertEquals(listOf("다리역", "교회"), q.alertStopIndices.map { q.stops[it].name })
     }
 
     /** 역에서 [startSouthKm]만큼 떨어진 곳에서 켜져, 역 지점을 지나지 않고 노선을 따라 북쪽으로 달린다. 울린 곳들을 돌려준다. */
@@ -114,7 +164,7 @@ class DailyAlarmTest {
     }
 
     @Test fun `역까지 걷는 구간은 넣지 않아서 첫 역에 멈춰 있지 않는다`() {
-        val plan = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.3), AlarmLeg(place("a4")), AlertSettings())
+        val plan = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.3), listOf(AlarmStop(place("a4"))), AlertSettings())
         assertFalse(plan.segmentIsFree(0))
         assertEquals(listOf("라온"), rideNorth(plan, 0.3))
     }
@@ -130,13 +180,13 @@ class DailyAlarmTest {
 
     @Test fun `버스로 가면 갈아타는 곳과 내릴 곳을 거리로 알린다`() {
         val via = AlarmPlace("시장", TestFixtures.pointNorth(1.5).lat, 127.0)
-        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), AlarmLeg(place("a4"), byBus = true, vias = listOf(via)), AlertSettings())
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), listOf(AlarmStop(via, byBus = true), AlarmStop(place("a4"), byBus = true)), AlertSettings())
         assertTrue((0 until p.stops.lastIndex).all { p.segmentIsFree(it) })
         assertEquals(listOf("시장", "라온"), p.alertStopIndices.map { p.stops[it].name })
     }
 
     @Test fun `노선에서 계속 멀리 떨어져 가면 알아챈다`() {
-        val plan = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), AlarmLeg(place("a4")), AlertSettings())
+        val plan = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), listOf(AlarmStop(place("a4"))), AlertSettings())
         fun at(sec: Int, eastKm: Double) = LocationFix(GeoPoint(TestFixtures.LAT0 + 0.009, 127.0 + 0.0113 * eastKm), 20f, sec * 1000L)
         val d = OffRouteDetector(plan)
         assertFalse((0..300 step 10).any { d.onFix(at(it, 0.5)) })

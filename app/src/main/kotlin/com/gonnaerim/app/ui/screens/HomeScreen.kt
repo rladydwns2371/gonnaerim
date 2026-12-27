@@ -3,16 +3,19 @@ package com.gonnaerim.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -71,10 +74,10 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
                     style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() },
                 )
                 val sub = when {
-                    list.isEmpty() -> "한 번만 정해 두면, 집을 나설 때 저절로 켜지고 내릴 때 울려요."
+                    list.isEmpty() -> "한 번만 정해 두면, 매일 저절로 켜지고 내릴 때 울려요."
                     !on || left.isEmpty() -> null
-                    auto -> "나서면 저절로 켜져요"
-                    watching -> "켜져 있어요 · 나서기를 기다리는 중"
+                    auto -> "출발하면 저절로 켜져요"
+                    watching -> "켜져 있어요 · 출발을 기다리는 중"
                     else -> "아침에 오는 알림을 누르면 켜져요"
                 }
                 if (sub != null) {
@@ -85,7 +88,7 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
             if (on && !auto) FixAuto(accuracyOff, onFixAuto)
             list.forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.extra.hairline)
-                AlarmRow(a, onOpen = { vm.edit(a) }, onToggle = { onToggle(a, it) })
+                AlarmRow(a, onOpen = { vm.edit(a) }, onToggle = { onToggle(a, it) }, onDuplicate = { vm.duplicate(a) })
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -110,14 +113,17 @@ private fun FixAuto(accuracyOff: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AlarmRow(a: DailyAlarm, onOpen: () -> Unit, onToggle: (Boolean) -> Unit) {
+private fun AlarmRow(a: DailyAlarm, onOpen: () -> Unit, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit) {
     val ink = if (a.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.extra.muted
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "고치기", onClick = onOpen).padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "고치기", onClick = onOpen).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text("${a.name} · 하루 ${a.timesPerDay}번", style = MaterialTheme.typography.bodyMedium, color = if (a.enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.extra.muted)
-            Text(a.go.dest.name + (a.back?.let { " ⇄ ${it.dest.name}" } ?: ""), style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(a.name + (a.origin?.let { " · ${it.name}에서 출발" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = if (a.enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.extra.muted)
+            Text(a.stops.joinToString(" → ") { it.place.name }, style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(vertical = 4.dp))
             DaysLine(a.days, a.enabled)
+            Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = onDuplicate).semantics { contentDescription = "${a.name} 알림 복제" }, contentAlignment = Alignment.CenterStart) {
+                Text("복제", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Switch(checked = a.enabled, onCheckedChange = onToggle, modifier = Modifier.semantics { contentDescription = "${a.name} 알림" })

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gonnaerim.app.domain.AlertSettings
 import com.gonnaerim.app.domain.DailyAlarm
+import com.gonnaerim.app.domain.LegacyAlarm
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -32,7 +33,9 @@ class PrefsStore(private val context: Context) {
         val speak = booleanPreferencesKey("speak")
         val diagnostics = booleanPreferencesKey("diagnostics")
         val routes = stringPreferencesKey("routes")
-        val alarms = stringPreferencesKey("alarms")
+        val alarms = stringPreferencesKey("daily_alarms")
+        /** 갈 때·올 때가 한 알림에 있던 0.3.x 형식 */
+        val legacyAlarms = stringPreferencesKey("alarms")
         val alarmsDone = stringSetPreferencesKey("alarms_done")
         val legacyFavorites = stringPreferencesKey("favorites")
         val legacyRecents = stringPreferencesKey("recents")
@@ -65,7 +68,13 @@ class PrefsStore(private val context: Context) {
     }
 
     private val alarmSer = ListSerializer(DailyAlarm.serializer())
-    private fun readAlarms(p: Preferences) = p[K.alarms]?.let { runCatching { AppJson.decodeFromString(alarmSer, it) }.getOrNull() }.orEmpty()
+    private val legacyAlarmSer = ListSerializer(LegacyAlarm.serializer())
+
+    /** 아직 옮기지 않았으면 이전 형식을 읽는다. 다음 저장 때 새 형식으로 굳는다. */
+    private fun readAlarms(p: Preferences): List<DailyAlarm> {
+        p[K.alarms]?.let { s -> return runCatching { AppJson.decodeFromString(alarmSer, s) }.getOrDefault(emptyList()) }
+        return p[K.legacyAlarms]?.let { s -> runCatching { AppJson.decodeFromString(legacyAlarmSer, s).flatMap { it.toAlarms() } }.getOrNull() }.orEmpty()
+    }
 
     /** 매일 저절로 켜지는 알림들 */
     val alarms: Flow<List<DailyAlarm>> = context.dataStore.data.map(::readAlarms)
@@ -74,10 +83,14 @@ class PrefsStore(private val context: Context) {
 
     suspend fun saveAlarm(a: DailyAlarm) = context.dataStore.edit { p ->
         val list = readAlarms(p)
+        p.remove(K.legacyAlarms)
         p[K.alarms] = AppJson.encodeToString(alarmSer, if (list.any { it.id == a.id }) list.map { if (it.id == a.id) a else it } else list + a)
     }
 
-    suspend fun removeAlarm(id: String) = context.dataStore.edit { p -> p[K.alarms] = AppJson.encodeToString(alarmSer, readAlarms(p).filterNot { it.id == id }) }
+    suspend fun removeAlarm(id: String) = context.dataStore.edit { p ->
+        p[K.alarms] = AppJson.encodeToString(alarmSer, readAlarms(p).filterNot { it.id == id })
+        p.remove(K.legacyAlarms)
+    }
 
     /** 키 끝이 날짜라 정렬하면 오래된 것이 앞에 온다. */
     suspend fun markAlarmDone(key: String) = context.dataStore.edit { p ->

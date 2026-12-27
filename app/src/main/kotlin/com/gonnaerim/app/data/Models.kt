@@ -1,6 +1,6 @@
 package com.gonnaerim.app.data
 
-import com.gonnaerim.app.domain.AlarmLeg
+import com.gonnaerim.app.domain.AlarmStop
 import com.gonnaerim.app.domain.AlertSettings
 import com.gonnaerim.app.domain.EngineState
 import com.gonnaerim.app.domain.RouteKind
@@ -93,10 +93,10 @@ data class ActiveTrip(
     val auto: AutoTrip? = null,
 )
 
-/** [key]는 그날 그 방향을 가리킨다(끝나면 그날은 다시 켜지 않는다). */
+/** [key]는 그날 그 알림을 가리킨다(끝나면 그날은 다시 켜지 않는다). */
 @Serializable
 data class AutoTrip(
-    val key: String, val leg: AlarmLeg,
+    val key: String, val stops: List<AlarmStop>,
     /** 사용자가 눌러서 켠 날: 끝나도 서비스를 내리지 않고 다음 출발을 기다린다 */
     val waiting: Boolean = false,
 )

@@ -9,58 +9,65 @@ data class AlarmPlace(val name: String, val lat: Double, val lon: Double, val st
     val spot: Spot get() = Spot(name, point, stationId)
 }
 
-/** 한 방향(갈 때 또는 올 때): [dest]에서 울린다. */
+/** 울릴 곳 하나와, 거기까지 무엇을 타고 가는지. */
 @Serializable
-data class AlarmLeg(
-    val dest: AlarmPlace,
-    val byBus: Boolean = false,
-    /** 갈아타느라 여기서도 울려야 하는 곳(지하철 환승은 저절로 울리므로 넣지 않아도 된다) */
-    val vias: List<AlarmPlace> = emptyList(),
-)
+data class AlarmStop(val place: AlarmPlace, val byBus: Boolean = false)
 
-/** 매일 저절로 켜지는 알림. 시각은 정하지 않는다: 집이나 회사를 나서면 켜진다(D-038). [days]는 월=1 … 일=7. */
+/**
+ * 하루 한 번 저절로 켜지는 알림. 시각은 정하지 않는다: 이동을 시작하면 켜지고, 다 울리면 자정까지 쉰다(D-042).
+ * 하루에 여러 번 울리려면 알림을 복제한다. [days]는 월=1 … 일=7.
+ */
 @Serializable
 data class DailyAlarm(
     val id: String,
     val name: String,
     val days: Set<Int>,
-    val go: AlarmLeg,
-    /** 있으면 하루 두 번(갈 때와 올 때) */
-    val back: AlarmLeg? = null,
+    /** 지나는 순서대로. 마지막이 도착지, 나머지는 갈아타는 곳. 모두 똑같이 울린다 */
+    val stops: List<AlarmStop>,
+    /** 보통 출발하는 곳. 없으면 어디서 출발하든 켜진다 */
+    val origin: AlarmPlace? = null,
     val enabled: Boolean = true,
 ) {
-    val timesPerDay: Int get() = if (back == null) 1 else 2
+    init { require(stops.isNotEmpty()) { "울릴 곳이 하나는 있어야 합니다" } }
+    val dest: AlarmPlace get() = stops.last().place
 }
 
-enum class Direction { GO, BACK }
+/** 0.3.x까지의 형식: 알림 하나에 갈 때와 올 때가 함께 있었다. 읽어서 [toAlarms]로 옮기기만 한다. */
+@Serializable
+data class LegacyAlarm(val id: String, val name: String, val days: Set<Int>, val go: Leg, val back: Leg? = null, val enabled: Boolean = true) {
+    @Serializable
+    data class Leg(val dest: AlarmPlace, val byBus: Boolean = false, val vias: List<AlarmPlace> = emptyList()) {
+        /** 더한 순서대로 저장돼 있었으므로 도착지에서 먼 곳부터 지난다고 본다 */
+        fun stops() = (vias.sortedByDescending { distanceMeters(it.point, dest.point) } + dest).map { AlarmStop(it, byBus) }
+    }
 
-/** 오늘 아직 울리지 않은 한 번. [key]가 같으면 같은 날 같은 방향이다. */
-data class AlarmTurn(val alarm: DailyAlarm, val direction: Direction, val key: String) {
-    val leg: AlarmLeg get() = if (direction == Direction.GO) alarm.go else alarm.back!!
-    /** 보통 출발하는 곳: 올 때의 도착지에서 가고, 갈 때의 도착지에서 온다 */
-    val usualOrigin: AlarmPlace? get() = if (direction == Direction.GO) alarm.back?.dest else alarm.go.dest
+    fun toAlarms(): List<DailyAlarm> = listOfNotNull(
+        DailyAlarm(id, name, days, go.stops(), back?.dest, enabled),
+        back?.let { DailyAlarm("$id-back", if (name == "출근") "퇴근" else "$name 올 때", days, it.stops(), go.dest, enabled) },
+    )
+}
+
+/** 오늘 아직 울리지 않은 알림. [key]가 같으면 같은 날 같은 알림이다. */
+data class AlarmTurn(val alarm: DailyAlarm, val key: String) {
+    val dest: AlarmPlace get() = alarm.dest
 }
 
 object AlarmDay {
-    /** 자정을 넘겨 집에 오는 날도 전날로 친다 */
-    const val DAY_STARTS_AT_HOUR = 4
     /** 이보다 가까운 곳으로 가는 것은 깨울 필요가 없다 */
     const val MIN_TRIP_M = 800.0
     private const val AT_ORIGIN_M = 1_000.0
 
-    /** 오늘 남은 것. [weekday]·[date]는 새벽 4시에 바뀌는 날짜, [done]은 이미 울렸거나 끈 것. */
+    /** 오늘 남은 것. [date]는 자정에 바뀌는 날짜, [done]은 이미 울렸거나 끈 것. */
     fun left(alarms: List<DailyAlarm>, weekday: Int, date: String, done: Set<String>): List<AlarmTurn> =
-        alarms.filter { it.enabled && weekday in it.days }.flatMap { a ->
-            listOfNotNull(Direction.GO, Direction.BACK.takeIf { a.back != null }).map { AlarmTurn(a, it, "${a.id}:$it:$date") }
-        }.filter { it.key !in done }
+        alarms.filter { it.enabled && weekday in it.days }.map { AlarmTurn(it, "${it.id}:$date") }.filter { it.key !in done }
 
     /**
-     * [from]을 나섰을 때 어디로 가는 것으로 볼지. 회사를 나섰으면 집으로, 집을 나섰으면 회사로.
-     * 둘 다 아니면 아직 안 울린 것 중 앞의 것(갈 때 먼저).
+     * [from]을 나섰을 때 어느 알림을 켤지. 출발지가 맞는 것, 출발지를 정하지 않은 것, 출발지가 다른 것 순서.
+     * 이미 도착지 근처면 그 알림은 아니다.
      */
     fun heading(left: List<AlarmTurn>, from: GeoPoint): AlarmTurn? =
-        left.filter { distanceMeters(from, it.leg.dest.point) > MIN_TRIP_M }
-            .minByOrNull { t -> if (t.usualOrigin?.let { distanceMeters(from, it.point) <= AT_ORIGIN_M } == true) 0 else if (t.direction == Direction.GO) 1 else 2 }
+        left.filter { distanceMeters(from, it.dest.point) > MIN_TRIP_M }
+            .minByOrNull { t -> t.alarm.origin.let { if (it == null) 1 else if (distanceMeters(from, it.point) <= AT_ORIGIN_M) 0 else 2 } }
 }
 
 /**
@@ -76,7 +83,7 @@ class WrongWayDetector {
         val s = start ?: fix.point.also { start = it }
         fun closer(p: GeoPoint) = distanceMeters(s, p) - distanceMeters(fix.point, p)
         if (closer(dest) > -WRONG_M) return null
-        return others.filter { closer(it.leg.dest.point) >= WRONG_M }.maxByOrNull { closer(it.leg.dest.point) }
+        return others.filter { closer(it.dest.point) >= WRONG_M }.maxByOrNull { closer(it.dest.point) }
     }
 
     companion object { const val WRONG_M = 500.0 }
@@ -143,18 +150,32 @@ class DepartureWatch {
 
 /** 출발이 확인된 곳에서 내릴 곳까지의 계산용 길. 화면에 길을 안내하려는 것이 아니다. */
 object AlarmPlanner {
-    fun plan(net: SubwayNetwork, from: GeoPoint, leg: AlarmLeg, alerts: AlertSettings): TripPlan {
-        // 더한 순서와 상관없이 가까운 곳부터 지난다고 본다(순서가 뒤바뀌면 먼저 지나는 곳에서 울리지 않는다)
-        val vias = leg.vias.sortedBy { distanceMeters(from, it.point) }
-        if (leg.byBus) {
-            val points = vias + leg.dest
-            var at = from
-            val parts = points.map { p -> TripPlan.toPoint(p.name, at, p.point, alerts).also { at = p.point } }
-            return TripPlan.join(parts, alerts)
-        }
-        return JourneyPlanner(net).suggest(Spot("출발", from), leg.dest.spot, vias.map { it.spot }, alerts).firstOrNull { it.usesRail }?.plan
-            ?: TripPlan.toPoint(leg.dest.name, from, leg.dest.point, alerts)
+    /** 출발한 곳에서 이보다 가까운 갈아타는 곳은 이미 지난 것으로 본다 */
+    private const val PASSED_M = 500.0
+
+    /** 곳마다 정한 대로 지하철은 역 순서로, 버스는 거리로 잇는다. */
+    fun plan(net: SubwayNetwork, from: GeoPoint, stops: List<AlarmStop>, alerts: AlertSettings): TripPlan {
+        val ahead = stops.dropLast(1).dropWhile { distanceMeters(from, it.place.point) < PASSED_M } + stops.last()
+        var at = Spot("출발", from)
+        return TripPlan.join(ahead.map { s ->
+            val part = (if (s.byBus) null else JourneyPlanner(net).suggest(at, s.place.spot, alerts = alerts).firstOrNull { it.usesRail }?.plan)
+                ?: TripPlan.toPoint(s.place.name, at.point, s.place.point, alerts)
+            at = s.place.spot
+            part
+        }, alerts)
     }
+
+    /** 노선을 따라가지 않을 때: 남은 곳을 모두 거리로 잇는다. */
+    fun byDistance(from: GeoPoint, stops: List<AlarmStop>, alerts: AlertSettings): TripPlan {
+        var at = from
+        return TripPlan.join(stops.map { s -> TripPlan.toPoint(s.place.name, at, s.place.point, alerts).also { at = s.place.point } }, alerts)
+    }
+
+    /** [plan]을 [along]만큼 갔을 때 아직 남은 곳들. 도착지는 늘 남는다. */
+    fun remaining(plan: TripPlan, along: Double, stops: List<AlarmStop>): List<AlarmStop> =
+        stops.dropLast(1).dropWhile { s ->
+            plan.stops[plan.alertStopIndices.minBy { distanceMeters(plan.stops[it].point, s.place.point) }].cumMeters <= along
+        } + stops.last()
 }
 
 /**

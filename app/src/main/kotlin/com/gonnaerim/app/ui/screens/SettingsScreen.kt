@@ -97,7 +97,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
                 else -> "허용됨"
             }, onAskLocation)
             HorizontalDivider(color = MaterialTheme.extra.hairline)
-            CheckRow("저절로 켜기", auto, if (auto) "집이나 회사를 나서면 켜져요" else "꺼짐 · 위치를 '항상 허용'으로 바꿔 주세요", onFixAuto)
+            CheckRow("저절로 켜기", auto, if (auto) "출발하면 켜져요" else "꺼짐 · 위치를 '항상 허용'으로 바꿔 주세요", onFixAuto)
             HorizontalDivider(color = MaterialTheme.extra.hairline)
             CheckRow("알림", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 · 소리와 진동만 와요", onAskNotifications)
             if (checks.alarmMuted && a.alarmSound) {

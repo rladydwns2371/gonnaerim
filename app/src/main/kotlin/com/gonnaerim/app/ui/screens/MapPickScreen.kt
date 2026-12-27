@@ -154,11 +154,11 @@ fun MapPickScreen(vm: AppViewModel, action: String, found: MapPick?, onBack: () 
         }
         if (search.query.isBlank()) Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp)) {
             val p = picked
-            Text(p?.name ?: if (!stopsShown) "지도를 확대하면 정류장이 보여요" else movedTo?.let { "$it 근처예요" } ?: "울릴 곳을 누르세요", style = MaterialTheme.typography.titleLarge,
+            Text(p?.name ?: if (!stopsShown) "지도를 확대하면 정류장이 보여요" else movedTo?.let { "$it 근처예요" } ?: "원하는 곳을 누르세요", style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(4.dp))
             Tip(when {
-                p == null -> if (movedTo != null) "지도에서 울릴 곳을 눌러 주세요" else "정류장이 아닌 곳도 누를 수 있어요"
+                p == null -> if (movedTo != null) "지도에서 원하는 곳을 눌러 주세요" else "정류장이 아닌 곳도 누를 수 있어요"
                 else -> listOfNotNull(p.detail.ifBlank { null }, here?.let { "여기서 ${TripFormat.distance(distanceMeters(it, p.point))}" }).joinToString(" · ")
             })
             Spacer(Modifier.height(16.dp))

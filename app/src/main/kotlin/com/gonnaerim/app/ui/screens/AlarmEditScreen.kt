@@ -43,36 +43,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gonnaerim.app.R
-import com.gonnaerim.app.domain.Direction
+import com.gonnaerim.app.domain.AlarmStop
 import com.gonnaerim.app.ui.AlarmDraft
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
-import com.gonnaerim.app.ui.LegDraft
 import com.gonnaerim.app.ui.PrimaryButton
 import com.gonnaerim.app.ui.SectionLabel
 import com.gonnaerim.app.ui.Segmented
+import com.gonnaerim.app.ui.Slot
 import com.gonnaerim.app.ui.Tip
 import com.gonnaerim.app.ui.theme.extra
 
-/** 무엇을 고르는 중인지: 내릴 곳 또는 갈아타는 곳. */
-private enum class Picking { GO, BACK, GO_VIA, BACK_VIA }
-
-/** 매일 알림 하나를 정한다: 횟수, 내릴 곳, 요일. 시각은 묻지 않는다. */
+/** 매일 알림 하나를 정한다: 출발지(선택), 울릴 곳들과 타는 것, 요일. 시각은 묻지 않는다. */
 @Composable
 fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStartNow: () -> Unit) {
-    var picking by rememberSaveable { mutableStateOf<Picking?>(null) }
+    var picking by rememberSaveable { mutableStateOf<Slot?>(null) }
+    var index by rememberSaveable { mutableStateOf<Int?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    fun pick(slot: Slot, i: Int? = null) { index = i; picking = slot }
 
-    picking?.let { p ->
-        val via = p == Picking.GO_VIA || p == Picking.BACK_VIA
-        val dir = if (p == Picking.GO || p == Picking.GO_VIA) Direction.GO else Direction.BACK
+    picking?.let { slot ->
         SearchScreen(
-            vm, if (via) "또 어디서 울릴까요?" else if (dir == Direction.GO) "갈 때 어디서 내리세요?" else "올 때 어디서 내리세요?",
+            vm, when (slot) { Slot.ORIGIN -> "어디서 출발하세요?"; Slot.VIA -> "어디서 갈아타세요?"; Slot.DEST -> "어디로 가세요?" },
             onBack = { picking = null; vm.clearSearch() },
-            onStation = { picking = null; vm.pickStation(dir, it, via) }, onPlace = { picking = null; vm.pickPlace(dir, it, via) },
-            mapAction = if (via) ALSO_HERE else "여기서 울림",
-            // 내릴 곳을 이미 정했으면, 바꾸지 않고 울릴 곳을 더할 수도 있다
-            onAlso = if (!via && (if (dir == Direction.GO) d.go else d.back).dest != null) { p2 -> picking = null; vm.pickPlace(dir, p2, via = true) } else null,
+            onStation = { picking = null; vm.pickStation(slot, index, it) }, onPlace = { picking = null; vm.pickPlace(slot, index, it) },
+            mapAction = when (slot) { Slot.ORIGIN -> "여기서 출발"; Slot.VIA -> ALSO_HERE; Slot.DEST -> "여기서 울림" },
+            // 도착지를 이미 정했으면, 바꾸지 않고 갈아타는 곳을 더할 수도 있다
+            onAlso = if (slot == Slot.DEST && d.dest != null) { p -> picking = null; vm.pickPlace(Slot.VIA, null, p) } else null,
         )
         return
     }
@@ -85,11 +82,22 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
             if (!d.isNew) TextButton(onClick = { confirmDelete = true }) { Text("삭제") }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            SectionLabel("하루에 몇 번 울릴까요?")
-            Segmented(listOf(false, true), d.twice, { if (it) "2번 · 갈 때, 올 때" else "1번 · 갈 때만" }, { v -> vm.updateEdit { it.copy(twice = v) } })
+            SectionLabel("출발지")
+            PlaceBox(d.origin?.name, "어디서든", R.drawable.ic_my_location, onPick = { pick(Slot.ORIGIN) }, onRemove = if (d.origin == null) null else { { vm.updateEdit { it.copy(origin = null) } } })
 
-            LegEditor(if (d.twice) "갈 때 내릴 곳" else "내릴 곳", d.go, onPick = { picking = Picking.GO }, onVia = { picking = Picking.GO_VIA }) { l -> vm.updateEdit { it.copy(go = l) } }
-            if (d.twice) LegEditor("올 때 내릴 곳", d.back, onPick = { picking = Picking.BACK }, onVia = { picking = Picking.BACK_VIA }) { l -> vm.updateEdit { it.copy(back = l) } }
+            d.vias.forEachIndexed { i, v ->
+                SectionLabel(if (d.vias.size == 1) "갈아타는 곳" else "갈아타는 곳 ${i + 1}")
+                StopEditor(v, onPick = { pick(Slot.VIA, i) }, onRemove = { vm.updateEdit { it.copy(vias = it.vias.filterIndexed { n, _ -> n != i }) } },
+                    onChange = { s -> vm.updateEdit { it.copy(vias = it.vias.mapIndexed { n, o -> if (n == i) s else o }) } })
+            }
+            TextButton(onClick = { pick(Slot.VIA) }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+                AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.primary, size = 20.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("갈아타는 곳 추가")
+            }
+
+            SectionLabel("도착지", Modifier.padding(top = 0.dp))
+            StopEditor(d.dest, onPick = { pick(Slot.DEST) }, onRemove = null, onChange = { s -> vm.updateEdit { it.copy(dest = s) } })
 
             SectionLabel("울리는 요일")
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -97,11 +105,11 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
             }
 
             SectionLabel("이름")
-            OutlinedTextField(d.name, { v -> vm.updateEdit { it.copy(name = v.take(12)) } }, Modifier.fillMaxWidth(), placeholder = { Text("출근") }, singleLine = true, shape = MaterialTheme.shapes.medium)
+            OutlinedTextField(d.name, { v -> vm.updateEdit { it.copy(name = v.take(AppViewModel.NAME_MAX)) } }, Modifier.fillMaxWidth(), placeholder = { Text("출근") }, singleLine = true, shape = MaterialTheme.shapes.medium)
 
             Spacer(Modifier.height(16.dp))
-            Tip("집이나 회사를 나서면 저절로 켜지고, 내릴 때 울리면 그날 그 방향은 끝나요. 지하철 환승역에서도 알려드려요.", color = MaterialTheme.extra.muted)
-            if (!d.isNew) TextButton(onClick = onStartNow, modifier = Modifier.padding(top = 8.dp)) { Text("이미 나섰어요 · 지금 켜기") }
+            Tip("하루에 한 번 울리고, 밤 12시가 지나면 다시 준비돼요. 또 울리게 하려면 목록에서 복제해 주세요. 지하철 환승역은 넣지 않아도 알려드려요.", color = MaterialTheme.extra.muted)
+            if (!d.isNew) TextButton(onClick = onStartNow, modifier = Modifier.padding(top = 8.dp)) { Text("이미 출발했어요 · 지금 켜기") }
             Spacer(Modifier.height(24.dp))
         }
         PrimaryButton(d.missing ?: "저장", onClick = onSave, enabled = d.missing == null, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp))
@@ -115,30 +123,31 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
     )
 }
 
+/** 울릴 곳 하나: 이름과, 거기까지 타고 가는 것. 갈아타는 곳과 도착지가 같은 크기다. */
 @Composable
-private fun LegEditor(title: String, leg: LegDraft, onPick: () -> Unit, onVia: () -> Unit, onChange: (LegDraft) -> Unit) {
-    SectionLabel(title)
+private fun StopEditor(stop: AlarmStop?, onPick: () -> Unit, onRemove: (() -> Unit)?, onChange: (AlarmStop) -> Unit) {
+    PlaceBox(stop?.place?.name, "역, 정류장, 장소 찾기", if (stop == null) R.drawable.ic_search else if (stop.byBus) R.drawable.ic_bus else R.drawable.ic_subway, onPick, onRemove)
+    if (stop == null) return
+    Spacer(Modifier.height(8.dp))
+    Segmented(listOf(false, true), stop.byBus, { if (it) "버스로" else "지하철로" }, { onChange(stop.copy(byBus = it)) })
+}
+
+@Composable
+private fun PlaceBox(name: String?, empty: String, icon: Int, onPick: () -> Unit, onRemove: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(role = Role.Button, onClick = onPick).padding(horizontal = 18.dp, vertical = 12.dp),
+            .clickable(role = Role.Button, onClick = onPick).padding(start = 18.dp, end = if (onRemove == null) 18.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(if (leg.dest == null) R.drawable.ic_search else if (leg.byBus) R.drawable.ic_bus else R.drawable.ic_subway, null, tint = MaterialTheme.extra.muted, size = 22.dp)
+        AppIcon(icon, null, tint = MaterialTheme.extra.muted, size = 22.dp)
         Spacer(Modifier.width(10.dp))
-        Text(leg.dest?.name ?: "역, 정류장, 장소 찾기", style = if (leg.dest == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge,
-            color = if (leg.dest == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (leg.dest != null) Text("바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
+        Text(name ?: empty, style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge,
+            color = if (name == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(if (name == null) "고르기" else "바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
+        if (onRemove != null) IconButton(onClick = onRemove) { AppIcon(R.drawable.ic_close, "$name 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
     }
-    if (leg.dest == null) return
-    Spacer(Modifier.height(8.dp))
-    Segmented(listOf(false, true), leg.byBus, { if (it) "버스로" else "지하철로" }, { onChange(leg.copy(byBus = it)) })
-    leg.vias.forEachIndexed { i, v ->
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${v.name}에서도 울려요", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton(onClick = { onChange(leg.copy(vias = leg.vias.filterIndexed { n, _ -> n != i })) }) { AppIcon(R.drawable.ic_close, "${v.name} 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
-        }
-    }
-    TextButton(onClick = onVia) { Text("다른 곳에도 울림 추가") }
 }
 
 @Composable

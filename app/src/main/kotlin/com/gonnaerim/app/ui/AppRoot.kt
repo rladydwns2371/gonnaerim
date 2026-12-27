@@ -208,7 +208,7 @@ fun AppRoot(vm: AppViewModel) {
         title = { Text("매일 저절로 켜려면") },
         text = {
             val label = if (Build.VERSION.SDK_INT >= 30) context.packageManager.backgroundPermissionOptionLabel.toString() else "항상 허용"
-            Text("곧내림은 앱을 닫았거나 쓰지 않을 때도 위치를 확인해서, 집이나 회사를 나설 때 알림을 켜고 내릴 때 울려요.\n\n다음 화면에서 '$label' 항목을 골라 주세요. 위치는 이 휴대폰 밖으로 보내지 않아요.")
+            Text("곧내림은 앱을 닫았거나 쓰지 않을 때도 위치를 확인해서, 출발할 때 알림을 켜고 내릴 때 울려요.\n\n다음 화면에서 '$label' 항목을 골라 주세요. 위치는 이 휴대폰 밖으로 보내지 않아요.")
         },
         confirmButton = { TextButton(onClick = { explainAlways = false; alwaysAskedAt = System.currentTimeMillis(); alwaysLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("바꾸러 가기") } },
         dismissButton = { TextButton(onClick = { explainAlways = false }) { Text("매일 눌러서 켤게요") } },

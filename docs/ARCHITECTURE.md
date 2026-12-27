@@ -37,7 +37,7 @@ app/src/main/kotlin/com/gonnaerim/app/
 ```
 
 ## 핵심 흐름
-1. 매일 알림(`domain/DailyAlarm`)을 저장하면 `alarm/DailyAlarms.sync()`가 지금 있는 곳과 집·회사에 울타리를 친다 → 벗어나면 `AlarmReceiver` → `TripService.leave()` → `AlarmDay.heading()`으로 방향을 고르고 `AlarmPlanner.plan()`(안에서 `JourneyPlanner` 사용) → `TripPlan`. "항상 허용"이 없거나 울타리를 못 치면 아침 알림을 눌러 `TripService.watch()`로 나서기를 기다린다.
+1. 매일 알림(`domain/DailyAlarm`)을 저장하면 `alarm/DailyAlarms.sync()`가 지금 있는 곳과 알림의 출발지·도착지에 울타리를 친다 → 벗어나면 `AlarmReceiver` → `TripService.leave()` → `AlarmDay.heading()`으로 켤 알림을 고르고 `AlarmPlanner.plan()`(안에서 `JourneyPlanner` 사용) → `TripPlan`. "항상 허용"이 없거나 울타리를 못 치면 아침 알림을 눌러 `TripService.watch()`로 나서기를 기다린다.
 2. 출발: `TripService.start()`가 `ActiveTrip`을 파일에 저장 후 FGS 시작(화면이 보일 때만 → while-in-use 권한으로 충분).
 3. 서비스: 위치 수신 시 `ProgressEngine.onFix`, 5초마다 `progressAt(now)` → `AlertPolicy.evaluate` → 알림/알람 → 상태 저장(15초 또는 알림 시) → 진행 알림 갱신(문구가 바뀔 때만).
 4. 위치 간격: 남은 6분 또는 3km 이내 4초, 그 외 10초.

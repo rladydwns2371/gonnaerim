@@ -228,8 +228,8 @@ class TripService : LifecycleService() {
             if (engine != null) return@launch
             if (turn == null) { finishAuto(null); return@launch }
             val now = System.currentTimeMillis()
-            val plan = AlarmPlanner.plan(app.network.await(), fix?.point ?: from, turn.leg, app.prefs.settings.first().alerts)
-            val t = ActiveTrip(plan, EngineState(startMs = now, auto = true), auto = AutoTrip(turn.key, turn.leg, waiting = !canStartByItself()))
+            val plan = AlarmPlanner.plan(app.network.await(), fix?.point ?: from, turn.alarm.stops, app.prefs.settings.first().alerts)
+            val t = ActiveTrip(plan, EngineState(startMs = now, auto = true), auto = AutoTrip(turn.key, turn.alarm.stops, waiting = !canStartByItself()))
             app.activeTrips.save(t)
             serviceStartMs = now
             begin(t)
@@ -252,7 +252,7 @@ class TripService : LifecycleService() {
         stopSelf()
     }
 
-    /** 저절로 켜진 이동이 끝났다. [key]가 있으면 오늘 그 방향은 끝난 것이다. 남은 것이 있으면 다시 나서기를 기다린다. */
+    /** 저절로 켜진 이동이 끝났다. [key]가 있으면 오늘 그 알림은 끝난 것이다. 남은 것이 있으면 다시 나서기를 기다린다. */
     private fun finishAuto(key: String?) {
         val context = applicationContext
         app.appScope.launch { key?.let { app.prefs.markAlarmDone(it) }; DailyAlarms.sync(context) }
@@ -264,11 +264,11 @@ class TripService : LifecycleService() {
     private fun turnTo(turn: AlarmTurn, fix: LocationFix) {
         wrongWay = null
         lifecycleScope.launch {
-            val plan = AlarmPlanner.plan(app.network.await(), fix.point, turn.leg, app.prefs.settings.first().alerts)
+            val plan = AlarmPlanner.plan(app.network.await(), fix.point, turn.alarm.stops, app.prefs.settings.first().alerts)
             val old = trip ?: return@launch
-            log?.add("방향을 바꿈 → ${turn.leg.dest.name}")
+            log?.add("방향을 바꿈 → ${turn.dest.name}")
             val state = EngineState(startMs = old.engine.startMs, auto = true)
-            trip = ActiveTrip(plan, state, auto = AutoTrip(turn.key, turn.leg, old.auto?.waiting == true)).also { app.activeTrips.save(it) }
+            trip = ActiveTrip(plan, state, auto = AutoTrip(turn.key, turn.alarm.stops, old.auto?.waiting == true)).also { app.activeTrips.save(it) }
             engine = ProgressEngine(plan, state)
             offRoute = OffRouteDetector(plan)
             overshoot = OvershootDetector(plan.destination.point)
@@ -280,14 +280,15 @@ class TripService : LifecycleService() {
     /** 지하철로 간다고 봤는데 다른 길로 가고 있다: 노선을 버리고 거리로 알린다. */
     private fun replan(fix: LocationFix) {
         val t = trip ?: return
-        val dest = t.auto?.leg?.dest ?: return
+        val auto = t.auto ?: return
+        val left = AlarmPlanner.remaining(t.plan, engine?.progressAt(fix.timeMs)?.alongMeters ?: 0.0, auto.stops)
         log?.add("노선에서 멀어짐 → 거리 기준으로 바꿈")
-        val plan = TripPlan.toPoint(dest.name, fix.point, dest.point, t.plan.alerts)
+        val plan = AlarmPlanner.byDistance(fix.point, left, t.plan.alerts)
         val state = EngineState(startMs = t.engine.startMs, anchorTimeMs = fix.timeMs, auto = true)
         trip = t.copy(plan = plan, engine = state, fired = emptySet(), arrivedAtMs = null, reachedAtMs = null)
         engine = ProgressEngine(plan, state)
         offRoute = null
-        overshoot = OvershootDetector(dest.point)
+        overshoot = OvershootDetector(plan.destination.point)
         finalAcked = false
     }
 
@@ -308,7 +309,7 @@ class TripService : LifecycleService() {
         // 점심·산책처럼 내릴 곳으로 가는 길이 아니었으면 조용히 끄고 다시 나서기를 기다린다
         if (stay?.onFix(fix) == true && trip?.let { it.arrivedAtMs == null && it.reachedAtMs == null } == true) { log?.add("한곳에 머묾"); endTrip(EndReason.STAYED); return }
         val t = trip
-        if (t?.auto != null && t.arrivedAtMs == null && t.reachedAtMs == null) wrongWay?.onFix(fix, t.auto.leg.dest.point, otherTurns)?.let { turnTo(it, fix); return }
+        if (t?.auto != null && t.arrivedAtMs == null && t.reachedAtMs == null) wrongWay?.onFix(fix, t.auto.stops.last().place.point, otherTurns)?.let { turnTo(it, fix); return }
         if (offRoute?.onFix(fix) == true && trip?.arrivedAtMs == null) replan(fix)
         val e = engine ?: return
         val used = e.onFix(fix)
@@ -374,7 +375,7 @@ class TripService : LifecycleService() {
         if (e.type == AlertType.PREPARE) {
             getSystemService(NotificationManager::class.java).notify(TripNotifications.EARLY_ID, TripNotifications.early(this, r))
             player.prepare(title, plan.alerts.speak)
-        } else startRinging(plan, r, if (e.isFinal) AlertPlayer.FINAL_MAX_MS else AlertPlayer.TRANSFER_MAX_MS)
+        } else startRinging(plan, r, AlertPlayer.RING_MAX_MS)
     }
 
     private fun startRinging(plan: TripPlan, r: Ringing, maxMs: Long) {
@@ -439,7 +440,7 @@ class TripService : LifecycleService() {
         missedNotified = true
         val (title, text) = TripNotifications.missedText(t.plan)
         log?.add("지나침 감지")
-        startRinging(t.plan, Ringing(t.plan.stops.lastIndex, title, text), AlertPlayer.FINAL_MAX_MS)
+        startRinging(t.plan, Ringing(t.plan.stops.lastIndex, title, text), AlertPlayer.RING_MAX_MS)
     }
 
     private fun updateNotification(plan: TripPlan, p: TripProgress, now: Long, force: Boolean) {
@@ -461,14 +462,14 @@ class TripService : LifecycleService() {
         log?.add("종료: ${reason.key}")
         wakeLock?.let { if (it.isHeld) it.release() }
         val auto = trip?.auto
-        // 울렸거나 사용자가 껐으면 오늘 그 방향은 끝. 머물러서 끈 것이면 다시 기다린다
+        // 울렸거나 사용자가 껐으면 오늘 그 알림은 끝. 머물러서 끈 것이면 다시 기다린다
         val done = auto?.key?.takeIf { reason == EndReason.MANUAL || trip?.arrivedAtMs != null || trip?.reachedAtMs != null }
         app.activeTrips.clear()
         TripStatusHolder.publish(null)
         engine = null; trip = null
         getSystemService(NotificationManager::class.java).apply { cancel(TripNotifications.PROGRESS_ID); cancel(TripNotifications.EARLY_ID); cancel(TripNotifications.ALERT_ID) }
         if (auto?.waiting == true) {
-            // 눌러서 켠 날은 올 때까지 이어서 기다린다(서비스를 내리면 다시 켤 수 없다)
+            // 눌러서 켠 날은 다음 알림까지 이어서 기다린다(서비스를 내리면 다시 켤 수 없다)
             lifecycleScope.launch { done?.let { app.prefs.markAlarmDone(it) }; startWatch() }
             return
         }

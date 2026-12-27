@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -50,8 +51,8 @@ fun Context.canStartByItself(): Boolean = hasBackgroundLocation() && hasPreciseL
     GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this) == ConnectionResult.SUCCESS
 
 /**
- * 매일 알림. 평소에는 아무것도 돌지 않고, 지금 있는 곳과 집·회사 둘레에 울타리만 쳐 둔다.
- * 울타리를 벗어나면 시스템이 [AlarmReceiver]를 깨워 이동 추적을 켠다. 하루에 한 번(새벽) 울타리를 다시 친다.
+ * 매일 알림. 평소에는 아무것도 돌지 않고, 지금 있는 곳과 출발할 만한 곳 둘레에 울타리만 쳐 둔다.
+ * 울타리를 벗어나면 시스템이 [AlarmReceiver]를 깨워 이동 추적을 켠다. 하루에 한 번(자정) 울타리를 다시 친다.
  */
 object DailyAlarms {
     private const val TAG = "DailyAlarms"
@@ -69,18 +70,18 @@ object DailyAlarms {
         PendingIntent.FLAG_UPDATE_CURRENT or if (mutable && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE,
     )
 
-    /** 오늘 아직 울리지 않은 것들. 날짜는 새벽 4시에 바뀐다. */
+    /** 오늘 아직 울리지 않은 것들. 날짜는 자정에 바뀐다. */
     suspend fun left(context: Context): List<AlarmTurn> {
         val prefs = (context.applicationContext as GonnaerimApp).prefs
         val day = today()
         return AlarmDay.left(prefs.alarms.first(), day.dayOfWeek.value, day.toString(), prefs.alarmsDone.first())
     }
 
-    private fun today() = LocalDateTime.now().minusHours(AlarmDay.DAY_STARTS_AT_HOUR.toLong()).toLocalDate()
+    private fun today() = LocalDate.now()
 
     fun isToday(a: DailyAlarm) = a.enabled && today().dayOfWeek.value in a.days
 
-    /** 요일이나 이미 울렸는지와 상관없이 이 알림의 두 방향("지금 켜기"용) */
+    /** 요일이나 이미 울렸는지와 상관없이 이 알림("지금 켜기"용) */
     fun turns(a: DailyAlarm): List<AlarmTurn> = today().let { AlarmDay.left(listOf(a.copy(enabled = true, days = (1..7).toSet())), it.dayOfWeek.value, it.toString(), emptySet()) }
 
     /** 알림을 바꿨거나, 하루가 바뀌었거나, 이동이 끝났을 때: 오늘 남은 것에 맞춰 울타리를 다시 친다. */
@@ -95,7 +96,8 @@ object DailyAlarms {
         runCatching { client.removeGeofences(pi).await() }
         if (left.isEmpty() || !idle()) return@withLock
         val here = LocationTracker.currentLocation(context)?.takeIf { it.accuracyM <= 500f }?.point
-        val places = left.mapNotNull { it.usualOrigin?.point } + listOfNotNull(here)
+        // 한 알림의 도착지는 다른 알림의 출발지일 때가 많다(회사, 집)
+        val places = (left.flatMap { listOfNotNull(it.alarm.origin?.point, it.dest.point) } + listOfNotNull(here))
         val ok = setFences(context, distinct(places), pi)
         _fenceFailed.value = !ok
         if (!ok) { scheduleDaily(context, auto = false); askIfNeeded(); retryLater(context, attempt) }
@@ -118,10 +120,10 @@ object DailyAlarms {
         }.onFailure { Log.w(TAG, "geofence failed: ${it.message}") }.isSuccess
     }
 
-    /** 새벽에 하루를 새로 시작한다. 저절로 켤 수 없으면 아침에 물어본다. 몇 분 늦어도 괜찮아 정확한 알람은 쓰지 않는다. */
+    /** 자정이 지나면 하루를 새로 시작한다. 저절로 켤 수 없으면 아침에 물어본다. 몇 분 늦어도 괜찮아 정확한 알람은 쓰지 않는다. */
     private fun scheduleDaily(context: Context, auto: Boolean) {
         val now = LocalDateTime.now()
-        val hour = if (auto) AlarmDay.DAY_STARTS_AT_HOUR else ASK_HOUR
+        val hour = if (auto) 0 else ASK_HOUR
         var at = now.toLocalDate().atTime(hour, 5)
         if (!at.isAfter(now)) at = at.plusDays(1)
         context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(

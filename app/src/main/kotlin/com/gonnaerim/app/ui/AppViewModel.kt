@@ -10,12 +10,11 @@ import com.gonnaerim.app.alarm.DailyAlarms
 import com.gonnaerim.app.alarm.canStartByItself
 import com.gonnaerim.app.data.AutoTrip
 import com.gonnaerim.app.domain.AlarmDay
-import com.gonnaerim.app.domain.AlarmLeg
+import com.gonnaerim.app.domain.AlarmStop
 import com.gonnaerim.app.domain.AlarmPlace
 import com.gonnaerim.app.domain.AlarmPlanner
 import com.gonnaerim.app.domain.AlarmTurn
 import com.gonnaerim.app.domain.DailyAlarm
-import com.gonnaerim.app.domain.Direction
 import com.gonnaerim.app.data.UserSettings
 import com.gonnaerim.app.domain.BusStops
 import com.gonnaerim.app.domain.StopGroup
@@ -61,26 +60,24 @@ data class SearchState(
     val placesError: String? = null,
 )
 
-/** 고치는 중인 한 방향. */
-data class LegDraft(val dest: AlarmPlace? = null, val byBus: Boolean = false, val vias: List<AlarmPlace> = emptyList()) {
-    fun leg(): AlarmLeg? = dest?.let { AlarmLeg(it, byBus, vias) }
-    companion object { fun of(l: AlarmLeg) = LegDraft(l.dest, l.byBus, l.vias) }
-}
-
-/** 새로 만들거나 고치는 중인 매일 알림. */
+/** 새로 만들거나 고치는 중인 매일 알림: 출발지(선택) → 갈아타는 곳들 → 도착지. */
 data class AlarmDraft(
-    val id: String? = null, val name: String = "", val days: Set<Int> = setOf(1, 2, 3, 4, 5), val twice: Boolean = true,
-    val go: LegDraft = LegDraft(), val back: LegDraft = LegDraft(),
+    val id: String? = null, val name: String = "", val days: Set<Int> = setOf(1, 2, 3, 4, 5),
+    val origin: AlarmPlace? = null, val vias: List<AlarmStop> = emptyList(), val dest: AlarmStop? = null,
 ) {
     val isNew: Boolean get() = id == null
     /** 저장하려면 더 필요한 것(버튼에 그대로 쓴다) */
     val missing: String? get() = when {
-        go.dest == null -> if (twice) "갈 때 내릴 곳을 골라 주세요" else "내릴 곳을 골라 주세요"
-        twice && back.dest == null -> "올 때 내릴 곳을 골라 주세요"
+        dest == null -> "도착지를 골라 주세요"
         days.isEmpty() -> "요일을 골라 주세요"
         else -> null
     }
+
+    companion object { fun of(a: DailyAlarm) = AlarmDraft(a.id, a.name, a.days, a.origin, a.stops.dropLast(1), a.stops.last()) }
 }
+
+/** 고르는 중인 자리. [VIA]는 [index]가 없으면 새로 더한다. */
+enum class Slot { ORIGIN, VIA, DEST }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val g = app as GonnaerimApp
@@ -193,26 +190,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearSearch() { placeJob?.cancel(); stopJob?.cancel(); _search.value = SearchState() }
 
     // ---- 매일 알림 ----
-    fun edit(a: DailyAlarm?) {
-        _edit.value = if (a == null) AlarmDraft() else AlarmDraft(a.id, a.name, a.days, a.back != null, LegDraft.of(a.go), a.back?.let { LegDraft.of(it) } ?: LegDraft())
-    }
+    fun edit(a: DailyAlarm?) { _edit.value = a?.let(AlarmDraft::of) ?: AlarmDraft() }
+    /** 그대로 베껴 새 알림으로 연다. 저장해야 생긴다. */
+    fun duplicate(a: DailyAlarm) { _edit.value = AlarmDraft.of(a).copy(id = null, name = "${a.name} 복제".take(NAME_MAX)) }
     fun updateEdit(change: (AlarmDraft) -> AlarmDraft) = _edit.update { it?.let(change) }
     fun closeEdit() { _edit.value = null; clearSearch() }
 
-    fun pickStation(dir: Direction, st: Station, via: Boolean) = pick(dir, AlarmPlace(st.name, st.point.lat, st.point.lon, st.id), via, byBus = false)
-    fun pickPlace(dir: Direction, p: Place, via: Boolean) = pick(dir, AlarmPlace(p.name, p.point.lat, p.point.lon), via, byBus = p.isStop)
+    fun pickStation(slot: Slot, index: Int?, st: Station) = pick(slot, index, AlarmStop(AlarmPlace(st.name, st.point.lat, st.point.lon, st.id)))
+    fun pickPlace(slot: Slot, index: Int?, p: Place) = pick(slot, index, AlarmStop(AlarmPlace(p.name, p.point.lat, p.point.lon), byBus = p.isStop))
 
-    private fun pick(dir: Direction, p: AlarmPlace, via: Boolean, byBus: Boolean) {
+    private fun pick(slot: Slot, index: Int?, s: AlarmStop) {
         clearSearch()
-        fun put(l: LegDraft) = if (via) l.copy(vias = l.vias + p) else l.copy(dest = p, byBus = byBus)
-        updateEdit { if (dir == Direction.GO) it.copy(go = put(it.go)) else it.copy(back = put(it.back)) }
+        updateEdit { d ->
+            when (slot) {
+                Slot.ORIGIN -> d.copy(origin = s.place)
+                Slot.DEST -> d.copy(dest = s)
+                Slot.VIA -> d.copy(vias = if (index == null) d.vias + s else d.vias.mapIndexed { i, v -> if (i == index) s else v })
+            }
+        }
     }
 
     /** 저장한다. 빠진 것이 있으면 null. */
     suspend fun saveEdit(): DailyAlarm? {
         val d = _edit.value ?: return null
-        if (d.missing != null) return null
-        val a = DailyAlarm(d.id ?: UUID.randomUUID().toString(), d.name.trim().ifEmpty { "출근" }, d.days, d.go.leg()!!, if (d.twice) d.back.leg() else null)
+        val dest = d.dest?.takeIf { d.missing == null } ?: return null
+        val a = DailyAlarm(d.id ?: UUID.randomUUID().toString(), d.name.trim().ifEmpty { "출근" }, d.days, d.vias + dest, d.origin)
         g.prefs.saveAlarm(a)
         closeEdit()
         return a
@@ -238,15 +240,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (now && !auto && context.hasLocationPermission() && trip.value == null && DailyAlarms.left(context).isNotEmpty()) runCatching { TripService.watch(context) }
     }
 
-    /** "지금 켜기": 이미 집을 나섰을 때. 못 켜면 이유를 돌려준다. */
+    /** "지금 켜기": 이미 출발했을 때. 못 켜면 이유를 돌려준다. */
     suspend fun startNow(id: String): String? {
         val a = alarms.value?.firstOrNull { it.id == id } ?: return "알림을 찾지 못했어요"
         val fix = freshHere() ?: LocationTracker.currentLocation(getApplication()) ?: return "현재 위치를 못 찾았어요"
-        val turn = AlarmDay.heading(DailyAlarms.turns(a), fix.point) ?: return "이미 내릴 곳 근처예요"
+        val turn = AlarmDay.heading(DailyAlarms.turns(a), fix.point) ?: return "이미 도착지 근처예요"
         val alerts = g.prefs.settings.first().alerts
         val net = _network.filterNotNull().first()
-        val plan = withContext(Dispatchers.Default) { AlarmPlanner.plan(net, fix.point, turn.leg, alerts) }
-        TripService.start(getApplication(), plan, AutoTrip(turn.key, turn.leg, waiting = !getApplication<Application>().canStartByItself()))
+        val plan = withContext(Dispatchers.Default) { AlarmPlanner.plan(net, fix.point, turn.alarm.stops, alerts) }
+        TripService.start(getApplication(), plan, AutoTrip(turn.key, turn.alarm.stops, waiting = !getApplication<Application>().canStartByItself()))
         closeEdit()
         return null
     }
@@ -267,5 +269,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         /** 장소 검색이 응답하지 않으면 계속 기다리게 두지 않는다 */
         private const val PLACE_TIMEOUT_MS = 8_000L
         private const val MAX_STOP_RESULTS = 12
+        const val NAME_MAX = 12
     }
 }

@@ -191,8 +191,8 @@ class AlertPlayer(private val context: Context) {
     companion object {
         private const val TAG = "AlertPlayer"
         /** 목적지 알람은 내릴 때까지 이어지도록 길게, 환승은 짧게 */
-        const val FINAL_MAX_MS = 60_000L
-        const val TRANSFER_MAX_MS = 30_000L
+        /** 갈아타는 곳도 도착지와 똑같이 울린다(D-042) */
+        const val RING_MAX_MS = 60_000L
         private const val HEADSET_ONLY_MS = 10_000L
         private const val RAMP_START = 0.25f
         private const val RAMP_STEPS = 6
