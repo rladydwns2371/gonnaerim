@@ -8,8 +8,10 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.gonnaerim.app.domain.AlertSettings
+import com.gonnaerim.app.domain.DailyAlarm
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -30,6 +32,8 @@ class PrefsStore(private val context: Context) {
         val speak = booleanPreferencesKey("speak")
         val diagnostics = booleanPreferencesKey("diagnostics")
         val routes = stringPreferencesKey("routes")
+        val alarms = stringPreferencesKey("alarms")
+        val alarmsDone = stringSetPreferencesKey("alarms_done")
         val legacyFavorites = stringPreferencesKey("favorites")
         val legacyRecents = stringPreferencesKey("recents")
     }
@@ -58,6 +62,26 @@ class PrefsStore(private val context: Context) {
         fun legacy(s: String?) = if (s.isNullOrBlank()) emptyList() else runCatching { AppJson.decodeFromString(legacySer, s) }.getOrDefault(emptyList())
         return (legacy(p[K.legacyFavorites]).mapNotNull { SavedRoute.fromLegacy(it, pinned = true) } +
             legacy(p[K.legacyRecents]).mapNotNull { SavedRoute.fromLegacy(it, pinned = false) }).distinctBy { it.key }
+    }
+
+    private val alarmSer = ListSerializer(DailyAlarm.serializer())
+    private fun readAlarms(p: Preferences) = p[K.alarms]?.let { runCatching { AppJson.decodeFromString(alarmSer, it) }.getOrNull() }.orEmpty()
+
+    /** 매일 저절로 켜지는 알림들 */
+    val alarms: Flow<List<DailyAlarm>> = context.dataStore.data.map(::readAlarms)
+    /** 그날 이미 울렸거나 "오늘은 끄기"를 누른 것(AlarmTurn.key) */
+    val alarmsDone: Flow<Set<String>> = context.dataStore.data.map { it[K.alarmsDone].orEmpty() }
+
+    suspend fun saveAlarm(a: DailyAlarm) = context.dataStore.edit { p ->
+        val list = readAlarms(p)
+        p[K.alarms] = AppJson.encodeToString(alarmSer, if (list.any { it.id == a.id }) list.map { if (it.id == a.id) a else it } else list + a)
+    }
+
+    suspend fun removeAlarm(id: String) = context.dataStore.edit { p -> p[K.alarms] = AppJson.encodeToString(alarmSer, readAlarms(p).filterNot { it.id == id }) }
+
+    /** 키 끝이 날짜라 정렬하면 오래된 것이 앞에 온다. */
+    suspend fun markAlarmDone(key: String) = context.dataStore.edit { p ->
+        p[K.alarmsDone] = (p[K.alarmsDone].orEmpty() + key).sortedBy { it.substringAfterLast(':') }.takeLast(MAX_DONE).toSet()
     }
 
     private suspend fun editRoutes(f: (List<SavedRoute>) -> List<SavedRoute>) = context.dataStore.edit { p ->
@@ -92,11 +116,13 @@ class PrefsStore(private val context: Context) {
 
     suspend fun removeRoute(id: String) = editRoutes { list -> list.filterNot { it.id == id } }
 
-    suspend fun clearRecents() = editRoutes { list -> list.filter { it.pinned } }
+    /** 이전 버전에서 저장한 길. 지금 화면에서는 쓰지 않는다(D-038) */
+    suspend fun clearRoutes() = editRoutes { emptyList() }
 
     companion object {
         const val MAX_PINNED = 12
         const val MAX_RECENTS = 8
+        private const val MAX_DONE = 60
     }
 }
 

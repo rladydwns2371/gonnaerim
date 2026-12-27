@@ -20,3 +20,4 @@ keystore.properties
 /app/release
 dist/
 app/google-services.json
+.kotlin/

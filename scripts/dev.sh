@@ -40,7 +40,8 @@ case "${1:-help}" in
            "$BT/apksigner.bat" sign --ks "$USERPROFILE/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android \
              --out "$PROJ_WIN/app/build/release-smoke.apk" "$PROJ_WIN/app/build/outputs/apk/release/app-release-unsigned.apk"
            "$ADB" install -r "$PROJ_WIN/app/build/release-smoke.apk" ;;
-  install) "$ADB" install -r "$PROJ_WIN/app/build/outputs/apk/debug/app-debug.apk" ;;
+  install) gradle :app:assembleDebug # 빌드 없이 설치하면 옛 앱을 시험하게 된다(F-038)
+           "$ADB" install -r "$PROJ_WIN/app/build/outputs/apk/debug/app-debug.apk" ;;
   run)     if [ -n "${2:-}" ]; then "$ADB" shell am start -n com.gonnaerim.app/.MainActivity -e q "$2"; else "$ADB" shell am start -n com.gonnaerim.app/.MainActivity; fi ;;
   tap)     c=$("$ADB" shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; "$ADB" shell cat /sdcard/u.xml | python -I -X utf8 "$PROJ_WIN/scripts/emu/ui_find.py" "$2" ${3:-})
            [ -n "$c" ] && "$ADB" shell input tap $c && echo "tapped $2" || { echo "NOT FOUND: $2"; exit 1; } ;;

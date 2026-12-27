@@ -11,10 +11,12 @@ import androidx.core.graphics.toColorInt
 import com.gonnaerim.app.MainActivity
 import com.gonnaerim.app.R
 import com.gonnaerim.app.SilenceActivity
+import com.gonnaerim.app.domain.AlarmTurn
 import com.gonnaerim.app.domain.AlertEvent
 import com.gonnaerim.app.domain.AlertType
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
+import com.gonnaerim.app.location.hasLocationPermission
 import com.gonnaerim.app.service.Ringing
 import com.gonnaerim.app.service.TripActionReceiver
 import com.gonnaerim.app.service.TripService
@@ -25,6 +27,7 @@ object TripNotifications {
     const val ALERT_ID = 1002
     const val ERROR_ID = 1003
     const val EARLY_ID = 1004
+    const val ASK_ID = 1005
     private const val BRAND = 0xFFD63A12.toInt()
     private const val SCALE = 1000
 
@@ -87,6 +90,32 @@ object TripNotifications {
         }
         return b.build()
     }
+
+    /** 매일 알림이 켜져 출발을 기다리는 중. [w]가 null이면 막 켜지는 중(잠깐). */
+    fun watching(context: Context, w: AlarmTurn?): Notification = NotificationCompat.Builder(context, NotificationChannels.PROGRESS)
+        .setSmallIcon(R.drawable.ic_stat_gonnaerim)
+        .setContentTitle(w?.let { "${it.alarm.name} 알림 켜짐" } ?: "알림을 켜는 중")
+        .setContentText(w?.let { "출발하면 따라가서 ${it.leg.dest.name}에서 알려드려요" })
+        .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setContentIntent(openApp(context))
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        .addAction(0, "오늘은 끄기", action(context, TripActionReceiver.ACTION_STOP, 1))
+        .build()
+
+    /** 저절로 켤 수 없을 때(위치 "항상 허용"이 아니거나 시스템이 막음): 한 번 누르면 켜진다. */
+    fun askToStart(context: Context, w: AlarmTurn): Notification = NotificationCompat.Builder(context, NotificationChannels.ASK)
+        .setSmallIcon(R.drawable.ic_stat_gonnaerim)
+        .setContentTitle("${w.alarm.name} 알림을 켤까요?")
+        .setContentText("누르면 켜지고, ${w.leg.dest.name}에서 알려드려요")
+        .setColor(BRAND)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setAutoCancel(true)
+        .setTimeoutAfter(18 * 60 * 60_000L)
+        .setContentIntent(if (!context.hasLocationPermission()) openApp(context) else PendingIntent.getForegroundService(
+            context, 9, Intent(context, TripService::class.java).setAction(TripService.ACTION_WATCH),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        .build()
 
     /** 노선 구간별 색 + 환승·도착 지점 표시. */
     private fun progressStyle(plan: TripPlan, p: TripProgress): NotificationCompat.ProgressStyle {

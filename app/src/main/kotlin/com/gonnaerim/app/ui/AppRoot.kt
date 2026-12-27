@@ -2,13 +2,11 @@ package com.gonnaerim.app.ui
 
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.AlarmClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -44,7 +42,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gonnaerim.app.MapLinkActivity
-import com.gonnaerim.app.Shortcuts
+import com.gonnaerim.app.alarm.DailyAlarms
+import com.gonnaerim.app.alarm.canStartByItself
+import com.gonnaerim.app.alarm.hasBackgroundLocation
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.metrics.AppEvent
 import com.gonnaerim.app.domain.metrics.MapSource
@@ -53,11 +53,10 @@ import com.gonnaerim.app.location.hasLocationPermission
 import com.gonnaerim.app.location.hasPreciseLocation
 import com.gonnaerim.app.metrics.Telemetry
 import com.gonnaerim.app.ui.screens.HomeScreen
-import com.gonnaerim.app.ui.screens.PlanScreen
+import com.gonnaerim.app.ui.screens.AlarmEditScreen
 import com.gonnaerim.app.ui.screens.RingScreen
 import com.gonnaerim.app.ui.screens.SettingsScreen
 import com.gonnaerim.app.ui.screens.TripScreen
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 fun Context.hasNotificationPermission(): Boolean =
@@ -71,18 +70,14 @@ fun Context.openAppSettings() = startActivity(
 private val LOCATION_PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
 
 /** 권한 팝업의 결과를 받아 이어서 할 일 */
-private enum class Ask { NONE, ORIGIN, START, SETTINGS }
-
-/** 바로가기 등으로 들어온 "이 길로 출발" 요청(저장된 길 ID). */
-val startRequests = MutableStateFlow<String?>(null)
+private enum class Ask { NONE, START, SETTINGS }
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val trip by vm.trip.collectAsStateWithLifecycle()
-    val draft by vm.draft.collectAsStateWithLifecycle()
+    val edit by vm.edit.collectAsStateWithLifecycle()
     val ringing by vm.ringing.collectAsStateWithLifecycle()
-    val startRequest by startRequests.collectAsStateWithLifecycle()
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -93,8 +88,10 @@ fun AppRoot(vm: AppViewModel) {
     var start by remember { mutableStateOf<(suspend () -> Boolean)?>(null) }
     var locationDenied by remember { mutableStateOf(false) }
     var permissionTick by remember { mutableIntStateOf(0) }
-    var askedForOrigin by rememberSaveable { mutableStateOf(false) }
-    val locationGranted = remember(permissionTick) { context.hasLocationPermission() }
+    var explainAlways by rememberSaveable { mutableStateOf(false) }
+    val fenceFailed by DailyAlarms.fenceFailed.collectAsStateWithLifecycle()
+    val allowed = remember(permissionTick) { context.canStartByItself() }
+    val auto = allowed && !fenceFailed
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionTick++; vm.refreshHere() }
 
     fun go() {
@@ -105,7 +102,7 @@ fun AppRoot(vm: AppViewModel) {
     val locationSwitch = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { go() }
     /** 휴대폰의 위치 기능이 꺼져 있으면 앱을 나가지 않고 켤 수 있는 시스템 팝업을 띄운다. */
     fun ensureLocationOn() {
-        LocationSettings.check(context) { sender -> if (sender == null) go() else locationSwitch.launch(IntentSenderRequest.Builder(sender).build()) }
+        LocationSettings.check(context, accuracy = DailyAlarms.fenceFailed.value) { sender -> if (sender == null) go() else locationSwitch.launch(IntentSenderRequest.Builder(sender).build()) }
     }
     val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permissionTick++
@@ -122,7 +119,6 @@ fun AppRoot(vm: AppViewModel) {
         ask = Ask.NONE
         val granted = context.hasLocationPermission()
         when (why) {
-            Ask.ORIGIN -> if (granted) vm.locateOrigin()
             Ask.START -> if (granted) askNotificationsThenGo() else locationDenied = true
             Ask.SETTINGS -> if (!context.hasPreciseLocation() && !canAskAgain(activity)) context.openAppSettings()
             Ask.NONE -> Unit
@@ -135,16 +131,22 @@ fun AppRoot(vm: AppViewModel) {
         if (!context.hasPreciseLocation()) askLocation(Ask.START) else askNotificationsThenGo()
     }
 
-    // 목적지를 고른 순간이 위치가 처음 필요한 때다
-    LaunchedEffect(draft != null) {
-        if (draft != null && !context.hasLocationPermission() && !askedForOrigin) { askedForOrigin = true; askLocation(Ask.ORIGIN) }
+    // ---- "항상 허용": 왜 필요한지 먼저 알리고, 시스템 화면에서 고르게 한다(D-037) ----
+    var alwaysAskedAt by remember { mutableStateOf(0L) }
+    val alwaysLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionTick++
+        // 시스템이 더는 물어보지 않으면 바로 돌아온다 → 앱 설정에서 바꾸게 한다
+        if (!granted && System.currentTimeMillis() - alwaysAskedAt < 500) context.openAppSettings()
     }
-    LaunchedEffect(startRequest) {
-        val id = startRequest ?: return@LaunchedEffect
-        startRequests.value = null
-        if (vm.trip.value != null) return@LaunchedEffect
-        vm.findRoute(id)?.let { r -> requestStart { vm.startSaved(r) } }
+    /** 알림을 켠 뒤: 위치·알림 권한을 받고 시스템에 건다. */
+    fun activate() = requestStart {
+        permissionTick++
+        vm.syncAlarms(now = true)
+        if (!context.hasBackgroundLocation()) explainAlways = true
+        false
     }
+    // 권한이 바뀌었거나 앱을 처음 열었을 때 다시 건다
+    LaunchedEffect(allowed) { vm.syncAlarms() }
 
     val s = settings
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -152,7 +154,7 @@ fun AppRoot(vm: AppViewModel) {
             val target = when {
                 showSettings -> "settings"
                 trip != null -> "trip"
-                draft != null -> "plan"
+                edit != null -> "edit"
                 else -> "home"
             }
             AnimatedContent(target, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { t ->
@@ -169,19 +171,20 @@ fun AppRoot(vm: AppViewModel) {
                     }
                     "settings" -> {
                         BackHandler { showSettings = false }
-                        SettingsScreen(vm, s, onBack = { showSettings = false },
+                        SettingsScreen(vm, s, auto, onFixAuto = { if (auto) context.openAppSettings() else if (allowed) activate() else explainAlways = true }, onBack = { showSettings = false },
                             onAskLocation = { if (context.hasPreciseLocation()) context.openAppSettings() else askLocation(Ask.SETTINGS) },
                             onAskNotifications = { SystemChecks.openNotificationSettings(context) })
                     }
-                    "plan" -> {
-                        BackHandler { vm.clearDraft() }
-                        PlanScreen(vm, s.alerts, locationGranted, onBack = vm::clearDraft,
-                            onAskLocation = { if (canAskAgain(activity) || !askedForOrigin) askLocation(Ask.ORIGIN) else context.openAppSettings() },
-                            onOpenSettings = { showSettings = true }, onStart = { requestStart { vm.startDraft() } })
+                    "edit" -> edit?.let { d ->
+                        AlarmEditScreen(vm, d, onSave = { scope.launch { if (vm.saveEdit() != null) activate() } },
+                            onStartNow = {
+                                val id = d.id
+                                if (id != null) requestStart { val why = vm.startNow(id); why?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }; why == null }
+                            })
                     }
-                    else -> HomeScreen(vm, onOpenSettings = { showSettings = true },
-                        onStart = { c -> requestStart { vm.startSaved(c.route) } },
-                        onAddShortcut = { c -> Shortcuts.pin(context, c) })
+                    else -> HomeScreen(vm, auto, accuracyOff = allowed && fenceFailed, onOpenSettings = { showSettings = true },
+                        onFixAuto = { if (!context.hasPreciseLocation() || allowed) activate() else explainAlways = true },
+                        onToggle = { a, on -> scope.launch { vm.setEnabled(a, on); if (on) activate() } })
                 }
             }
         }
@@ -190,23 +193,26 @@ fun AppRoot(vm: AppViewModel) {
 
     if (locationDenied) {
         val again = canAskAgain(activity)
-        val plan = draft?.option?.plan?.takeIf { p -> (0 until p.stops.lastIndex).none { p.segmentIsFree(it) } }
         AlertDialog(
             onDismissRequest = { locationDenied = false },
             title = { Text("위치 없이는 내릴 때를 알 수 없어요") },
-            text = {
-                Text("위치는 이동 중에만, 이 휴대폰 안에서만 쓰여요." +
-                    if (plan != null) "\n\n허용하지 않으려면 예상 시간으로 시계 앱 타이머를 맞출 수 있어요. 열차가 늦거나 빠르면 맞지 않을 수 있어요." else "")
-            },
+            text = { Text("위치는 이 휴대폰 안에서만 쓰여요.") },
             confirmButton = {
                 TextButton(onClick = { locationDenied = false; if (again) askLocation(Ask.START) else context.openAppSettings() }) { Text(if (again) "위치 허용하기" else "설정에서 허용하기") }
             },
-            dismissButton = {
-                if (plan != null) TextButton(onClick = { locationDenied = false; setTimer(context, plan) }) { Text("타이머로 받기") }
-                else TextButton(onClick = { locationDenied = false }) { Text("닫기") }
-            },
+            dismissButton = { TextButton(onClick = { locationDenied = false }) { Text("닫기") } },
         )
     }
+    if (explainAlways && !auto && Build.VERSION.SDK_INT >= 29) AlertDialog(
+        onDismissRequest = { explainAlways = false },
+        title = { Text("매일 저절로 켜려면") },
+        text = {
+            val label = if (Build.VERSION.SDK_INT >= 30) context.packageManager.backgroundPermissionOptionLabel.toString() else "항상 허용"
+            Text("곧내림은 앱을 닫았거나 쓰지 않을 때도 위치를 확인해서, 집이나 회사를 나설 때 알림을 켜고 내릴 때 울려요.\n\n다음 화면에서 '$label' 항목을 골라 주세요. 위치는 이 휴대폰 밖으로 보내지 않아요.")
+        },
+        confirmButton = { TextButton(onClick = { explainAlways = false; alwaysAskedAt = System.currentTimeMillis(); alwaysLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }) { Text("바꾸러 가기") } },
+        dismissButton = { TextButton(onClick = { explainAlways = false }) { Text("매일 눌러서 켤게요") } },
+    )
 }
 
 /** 거부한 뒤에도 시스템 팝업을 다시 띄울 수 있는지. */
@@ -221,15 +227,5 @@ private fun tripNotice(context: Context, plan: TripPlan): String? {
         c.alarmMuted && plan.alerts.alarmSound -> "휴대폰 알람 볼륨이 0이라 소리가 나지 않아요. 볼륨을 올려 주세요."
         !c.notifications -> "알림이 꺼져 있어 소리와 진동으로만 알려드려요."
         else -> null
-    }
-}
-
-private fun setTimer(context: Context, plan: TripPlan) {
-    // 추정이라 2분 일찍
-    val seconds = (plan.totalSeconds - 120).toInt().coerceAtLeast(60)
-    val i = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-        .putExtra(AlarmClock.EXTRA_MESSAGE, "${plan.destination.name}에서 내리기").putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-    try { context.startActivity(i) } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "시계 앱을 찾지 못했어요", Toast.LENGTH_SHORT).show()
     }
 }

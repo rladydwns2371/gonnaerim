@@ -40,7 +40,7 @@ sealed class AppEvent(val name: String) {
 }
 
 enum class StartSource(val key: String) { NEW("new"), FAVORITE("favorite"), RECENT("recent") }
-enum class EndReason(val key: String) { MANUAL("manual"), AUTO_AFTER_ARRIVAL("auto_arrived"), TIME_LIMIT("time_limit") }
+enum class EndReason(val key: String) { MANUAL("manual"), AUTO_AFTER_ARRIVAL("auto_arrived"), TIME_LIMIT("time_limit"), STAYED("stayed") }
 enum class MapSource(val key: String) { TRIP_SCREEN("trip_screen"), NOTIFICATION("notification") }
 
 fun TripMode.key(): String = when (this) { TripMode.SUBWAY -> "subway"; TripMode.POINT -> "point"; TripMode.MIXED -> "mixed" }

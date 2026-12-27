@@ -2,9 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 위치: 사용자가 이동을 시작한 동안에만 사용. 백그라운드 위치 권한은 요청하지 않는다. -->
+    <!-- 위치: 매일 알림을 켜 둔 날과 이동 중에만 사용. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- 앱을 열지 않아도 집을 나설 때 매일 알림을 켜기 위해(D-037). 허용하지 않아도 알림을 한 번 눌러 켤 수 있다 -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -71,5 +74,17 @@
         <receiver
             android:name=".service.TripActionReceiver"
             android:exported="false" />
+
+        <!-- 매일 알림: 울타리를 벗어남, 새 하루, 재부팅, 업데이트, 시계 변경 -->
+        <receiver
+            android:name=".alarm.AlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

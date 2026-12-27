@@ -11,7 +11,8 @@
 - ⬜ 실기기 2종 이상(삼성 One UI, Pixel) 릴리스 빌드 스모크 테스트
 
 ## 정책
-- ✅ 백그라운드 위치·배터리 예외 요청·전체화면 인텐트 미사용 (D-004)
+- ✅ 배터리 예외 요청·전체화면 인텐트 미사용 (D-004)
+- ⬜ 백그라운드 위치 선언서 + 시연 영상 제출, 거절 시 권한 제거판 준비 (D-037)
 - 🟡 포그라운드 서비스(location) 선언 — 시연 영상 미제작 (store/DATA_SAFETY.md)
 - 🟡 개인정보처리방침 — store/PRIVACY_POLICY.md 초안. 🔒 공개 URL 필요(GitHub Pages 등 = 외부 공개)
 - 🟡 데이터 보안 양식 — store/DATA_SAFETY.md 초안 (Geocoder 항목 결정 필요)

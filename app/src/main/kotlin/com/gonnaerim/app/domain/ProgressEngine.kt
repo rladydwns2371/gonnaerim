@@ -79,6 +79,8 @@ data class EngineState(
     val ridingFree: Boolean = false,
     /** 좌표 구간의 끝에 가까워지는 평균 속도(최근 몇 분, 정차·우회 포함). 신호가 끊겼을 때 추정에 쓴다. */
     val freePaceMps: Double? = null,
+    /** 저절로 켜진 이동인지. 사용자가 "출발"을 누른 것이 아니라서, 역에서 먼 곳에서 끊기면 열차를 탔다고 보지 않는다. */
+    val auto: Boolean = false,
 )
 
 /**
@@ -100,6 +102,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
 
     /** @return 위치가 반영되었으면 true, 필터링으로 버렸으면 false */
     fun onFix(fix: LocationFix): Boolean {
+        skipToRail(fix)
         val s = state
         val seg = plan.segmentAt(s.anchorAlong)
         val free = plan.segmentIsFree(seg)
@@ -194,6 +197,21 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         return true
     }
 
+    /**
+     * 저절로 켜진 이동: 역까지 가는 구간인데 그 역에서 멀어지면서 노선을 따라가고 있으면 이미 열차를 탄 것이다.
+     * 역 지점을 지나는 것이 잡히지 않아도(지하 역) 지하철 구간으로 넘어간다.
+     */
+    private fun skipToRail(fix: LocationFix) {
+        val s = state
+        val seg = plan.segmentAt(s.anchorAlong)
+        if (!s.auto || !plan.segmentIsFree(seg) || seg + 1 >= stops.lastIndex || plan.segmentIsFree(seg + 1) || fix.accuracyM > SUBWAY_MAX_ACCURACY_M) return
+        if ((s.freePaceMps ?: 0.0) >= 0) return
+        val run = plan.railRun(seg + 1)
+        val (at, cross) = projectOnRun(fix.point, run.first, run.last) ?: return
+        if (cross > ON_LINE_M || at - stops[run.first].cumMeters < COARSE_RIDING_M) return
+        state = s.copy(anchorAlong = at, anchorTimeMs = fix.timeMs, anchorFromFix = false, departed = true, lastAdvanceAlong = at, lastAdvanceMs = fix.timeMs, ridingFree = false, freePaceMps = null)
+    }
+
     /** 튐으로 버린 직전 위치에서 이 위치까지 실제로 이동한 것처럼 이어지면 이어진 횟수를 하나 늘린다. 같은 자리 반복은 세지 않는다. */
     private fun jumpMoves(s: EngineState, fix: LocationFix): Int {
         val prev = GeoPoint(s.jumpLat ?: return 0, s.jumpLon ?: return 0)
@@ -229,7 +247,17 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
     /** 부정확한 위치(지하, 신호가 끊긴 버스): 지금 추정이 오차 범위 밖일 때만 범위의 가까운 끝으로 옮긴다. */
     private fun onCoarseFix(fix: LocationFix, seg: Int): Boolean {
         val s = state
-        if (fix.accuracyM > COARSE_MAX_ACCURACY_M || beforeDeparture(seg)) return false
+        if (fix.accuracyM > COARSE_MAX_ACCURACY_M) return false
+        if (beforeDeparture(seg)) {
+            // 저절로 켜진 이동: 부정확해도 노선을 따라 첫 역에서 확실히 멀어졌으면 탄 것으로 본다
+            if (!s.auto) return false
+            val run = plan.railRun(seg)
+            val (at, cross) = projectOnRun(fix.point, run.first, run.last) ?: return false
+            if (cross > fix.accuracyM + 500 || at - stops[run.first].cumMeters < fix.accuracyM + COARSE_RIDING_M) return false
+            state = s.copy(departed = true, anchorAlong = at, anchorTimeMs = fix.timeMs, anchorFromFix = false,
+                lastAdvanceAlong = at, lastAdvanceMs = fix.timeMs, lastCoarseLat = fix.point.lat, lastCoarseLon = fix.point.lon)
+            return true
+        }
         val free = plan.segmentIsFree(seg)
         // 버스는 추정 중일 때만 쓴다. 신호가 살아 있는 동안에는 정확한 위치가 우선이다
         if (free && (!s.ridingFree || s.lastGoodFixMs == null || fix.timeMs - s.lastGoodFixMs <= FRESH_FIX_MS)) return false
@@ -270,6 +298,7 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         val lostBefore = before && (!fresh || (anchorAge > FROZEN_MS && boardingDistance(s) <= NEAR_BOARDING_M))
         val (along, confidence) = when {
             before && !lostBefore -> s.anchorAlong to Confidence.GPS
+            before && s.auto && boardingDistance(s) > AUTO_BOARDING_M -> s.anchorAlong to Confidence.WAITING
             before -> (if (anchorAge <= waitMs) stops[0].cumMeters else estimate(stops[0].cumMeters, s.anchorTimeMs + waitMs, nowMs, 0)) to Confidence.ESTIMATED
             // 마지막 위치 이후 잠깐은 달리던 대로 이어 본다. 신호가 끊긴 직후의 최대 1분이 알림을 늦추지 않게 한다.
             fresh && !anchorFree && anchorAge > FRESH_FIX_MS && stuckAlong == null -> estimate(s.anchorAlong, s.anchorTimeMs, nowMs, anchorSeg) to Confidence.ESTIMATED
@@ -454,6 +483,8 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         const val BOARD_WAIT_S = 120.0
         const val MAX_BOARD_WAIT_S = 900.0
         const val NEAR_BOARDING_M = 300.0
+        /** 저절로 켜진 이동에서, 끊기기 직전 위치가 이 안이어야 역으로 들어갔다고 본다 */
+        const val AUTO_BOARDING_M = 800.0
         const val FROZEN_MS = 120_000L
         const val DEPART_M = 350.0
         const val DEPART_SPEED_MPS = 5.0
@@ -463,6 +494,8 @@ class ProgressEngine(val plan: TripPlan, initial: EngineState) {
         const val RIDING_SPEED_MPS = 12.0
         const val BACKWARD_ACCEPT_COUNT = 4
         const val COARSE_MAX_ACCURACY_M = 2_000f
+        const val COARSE_RIDING_M = 700.0
+        const val ON_LINE_M = 150.0
         const val COARSE_AFTER_MS = 20_000L
         const val MAX_UNCERTAINTY_S = 60.0
         /** 걷기·뛰기가 아니라 차를 탔다고 볼 속도(약 14km/h) */

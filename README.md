@@ -4,7 +4,7 @@
 [![Secret Scan](https://github.com/rladydwns2371/gonnaerim/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/rladydwns2371/gonnaerim/actions/workflows/secret-scan.yml)
 [![CodeQL](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml/badge.svg)](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml)
 
-지하철·버스에서 **내릴 곳까지 얼마나 남았는지** 알림창·상태 표시줄에 계속 보여 주고, **내리기 직전에 확실하게 깨워 주는** Android 앱입니다.
+한 번 정해 두면 매일 집이나 회사를 나설 때 저절로 켜져, 지하철·버스에서 **내릴 곳까지 얼마나 남았는지** 알림창·상태 표시줄에 계속 보여 주고, **내리기 직전에 확실하게 깨워 주는** Android 앱입니다.
 서버·계정 없이 동작하고, 위치는 기기 밖으로 나가지 않습니다.
 
 | 이동 중 | 알림창 | 환승 경로 | 버스 구간(좌표) | 도착 |
@@ -16,7 +16,7 @@
 ## 무엇을 하나요
 - **오프라인 지하철 경로** — 수도권·부산 등 38개 노선·980역(OSM에서 추출해 번들, 110KB). 환승 비용을 넣은 다익스트라 경로, 초성 검색.
 - **진행 알림** — 남은 역·시간·진행률을 Android 16 Live Update(ProgressStyle)로, 이전 버전은 진행 막대로.
-- **한 번에 출발** — 매일 가는 길은 홈에서 한 번. 새 목적지는 고르기만 하면 환승까지 기기 안에서 계산.
+- **매일 알림** — 알람 시계처럼 횟수·내릴 곳·요일만 정하면, 집이나 회사를 나설 때 저절로 켜지고 울리면 그날은 끝. 시각은 정하지 않음.
 - **하차 알람** — 2역 전 짧은 진동 + 앞 역을 떠난 직후 끌 때까지 울림(무음 모드에서도). 누르거나 볼륨 버튼 한 번으로 끔.
 - **지하 구간 추정** — GPS가 끊기면 마지막 기준점에서 시간으로 추정하고 "추정"이라고 표시, 불확실한 만큼 일찍 알림. 역을 눌러 바로잡을 수 있음.
 - **지하철 + 버스·도보 이어 가기** — 지하철 구간은 역 기준, 버스·도보 구간은 좌표(직선거리) 기준으로 한 이동에 이어 붙임.
@@ -27,9 +27,9 @@
 |---|---|
 | 언어·UI | Kotlin, Jetpack Compose, Material 3 |
 | SDK | min 26 / target 36 |
-| 위치 | Fused Location → 없으면 LocationManager, 사용자가 시작한 Foreground Service(type=location)에서만 |
+| 위치 | Fused Location → 없으면 LocationManager, Foreground Service(type=location). 집·회사를 나서는 것은 geofence로 감지 |
 | 저장 | DataStore(설정·즐겨찾기), AtomicFile JSON(진행 중 이동) |
-| 테스트 | 순수 Kotlin `domain/` 단위 테스트 88개 + 에뮬레이터 GPS 시뮬레이션([TEST_REPORT](docs/TEST_REPORT.md)) |
+| 테스트 | 순수 Kotlin `domain/` 단위 테스트 + 에뮬레이터 GPS 시뮬레이션([TEST_REPORT](docs/TEST_REPORT.md)) |
 
 ```
 app/src/main/kotlin/com/gonnaerim/app/
@@ -43,7 +43,7 @@ app/src/main/kotlin/com/gonnaerim/app/
 자세한 설계: [ARCHITECTURE](docs/ARCHITECTURE.md) · 결정 기록: [DECISIONS](docs/DECISIONS.md)
 
 ## 설계에서 고민한 것
-- **Play 정책 안에서 "반드시 울리기"** — 백그라운드 위치·배터리 최적화 예외 직접 요청·전체화면 인텐트를 쓰지 않고, 사용자가 시작한 FGS + while-in-use 권한만으로 동작([D-004](docs/DECISIONS.md)).
+- **Play 정책 안에서 "반드시 울리기"** — 배터리 최적화 예외 직접 요청·전체화면 인텐트를 쓰지 않음([D-004](docs/DECISIONS.md)). "항상 허용" 위치는 매일 알림을 저절로 켜는 데만 쓰고, 허용하지 않아도 알림을 한 번 눌러 켤 수 있음([D-037](docs/DECISIONS.md)).
 - **운영비 0원** — 유료 경로 API 대신 OSM 데이터를 오프라인 번들([D-003](docs/DECISIONS.md)). 규모별 비용 추정은 [PRODUCT](docs/PRODUCT.md).
 - **정직한 표시** — 추정값은 추정이라고 표시하고, 늦게 울리느니 일찍 울림([D-007](docs/DECISIONS.md)).
 

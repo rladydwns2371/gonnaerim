@@ -12,6 +12,8 @@ object NotificationChannels {
     const val EARLY = "trip_early"
     /** 내릴 때 알림. 소리·진동은 AlertPlayer가 알람으로 직접 낸다(채널 설정과 겹치면 두 번 울린다). */
     const val ALERT = "trip_alert_v2"
+    /** 매일 알림을 저절로 켜지 못할 때 "켤까요?" */
+    const val ASK = "alarm_ask"
     private const val OLD_ALERT = "trip_alert"
 
     fun ensure(context: Context) {
@@ -26,6 +28,11 @@ object NotificationChannels {
             }
         )
         nm.deleteNotificationChannel(OLD_ALERT)
+        nm.createNotificationChannel(
+            NotificationChannel(ASK, "매일 알림 켜기", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "저절로 켤 수 없는 날 아침에 한 번 물어봅니다"
+            }
+        )
         nm.createNotificationChannel(
             NotificationChannel(EARLY, "미리 알림", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "내릴 곳이 가까워지면 짧게 알려줍니다"

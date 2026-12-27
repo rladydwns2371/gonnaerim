@@ -1,6 +1,6 @@
 # 곧내림 (Gonnaerim) — 대중교통 하차 알림 Android 앱
 
-이동 중 진행 상황(남은 역·시간)을 알림/상태 표시줄에 띄우고, 내릴 역·환승역 직전에 알린다. 서버 없음, 위치는 기기 안에서만(예외: "지도에서 고르기"를 열면 보는 지역이 지도 서버로 전달, D-031).
+한 번 정해 두면 매일 집·회사를 나설 때 저절로 켜져, 이동 중 진행 상황을 알림에 띄우고 내릴 곳·환승역 직전에 울린다. 길찾기는 하지 않는다(D-038). 서버 없음, 위치는 기기 안에서만(예외: "지도에서 고르기"를 열면 보는 지역이 지도 서버로 전달, D-031).
 
 ## 시작할 때
 1. `docs/PROGRESS.md`(현재 상태·다음 작업)를 먼저 읽는다. 필요한 문서만 그때 연다.
@@ -9,7 +9,7 @@
 ## 규칙
 - 핵심 로직은 `app/src/main/kotlin/.../domain`(순수 Kotlin, Android 의존 금지) + 단위 테스트. 로직 변경 시 테스트 먼저/함께.
 - "완료" 주장 전 `dev.sh test` 통과 + 실제 빌드 확인. 실행하지 않은 테스트를 성공으로 기록하지 않는다(TEST_REPORT는 실측/시뮬레이션/미검증 구분).
-- 위치: 사용자가 시작한 Foreground Service(type=location)에서만. `ACCESS_BACKGROUND_LOCATION`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `USE_FULL_SCREEN_INTENT` 추가 금지(Play 정책, DECISIONS D-004).
+- 위치: Foreground Service(type=location)와 매일 알림의 울타리에서만. `ACCESS_BACKGROUND_LOCATION`은 매일 알림을 저절로 켜는 데만 쓰고, 없어도 눌러서 켤 수 있어야 한다(D-037). `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `USE_FULL_SCREEN_INTENT` 추가 금지(Play 정책, D-004).
 - 위치·검색어를 외부로 전송하는 기능, 계정, 유료 API, 외부 배포·Play 제출·git push는 사용자 승인 필요.
 - 저장소는 public(github.com/rladydwns2371/gonnaerim). 키·토큰·서명 파일·개인정보를 커밋하지 않는다(Secret Scan이 막음, `.github/workflows/README.md`).
 - 추정값은 추정이라고 표시한다(Confidence). 잘못된 정보를 확정적으로 보여주지 않는다.

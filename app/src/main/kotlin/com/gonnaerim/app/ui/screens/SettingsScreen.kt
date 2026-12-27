@@ -59,7 +59,7 @@ import com.gonnaerim.app.ui.Tip
 import com.gonnaerim.app.ui.theme.extra
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit, onAskLocation: () -> Unit, onAskNotifications: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFixAuto: () -> Unit, onBack: () -> Unit, onAskLocation: () -> Unit, onAskNotifications: () -> Unit) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refresh++ }
@@ -94,8 +94,10 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
             CheckRow("위치", checks.location && !checks.approximateOnly, when {
                 !checks.location -> "꺼짐 · 내릴 때를 알 수 없어요"
                 checks.approximateOnly -> "대략적인 위치만 허용됨 · 정확한 위치가 필요해요"
-                else -> "이동 중에만 사용"
+                else -> "허용됨"
             }, onAskLocation)
+            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            CheckRow("저절로 켜기", auto, if (auto) "집이나 회사를 나서면 켜져요" else "꺼짐 · 위치를 '항상 허용'으로 바꿔 주세요", onFixAuto)
             HorizontalDivider(color = MaterialTheme.extra.hairline)
             CheckRow("알림", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 · 소리와 진동만 와요", onAskNotifications)
             if (checks.alarmMuted && a.alarmSound) {
@@ -113,7 +115,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
             SectionLabel("개인정보와 데이터")
             LinkRow("개인정보 처리방침") { showPrivacy = !showPrivacy }
             HorizontalDivider(color = MaterialTheme.extra.hairline)
-            LinkRow("고정하지 않은 길과 기록 지우기") { confirmClear = true }
+            LinkRow("예전 길과 정확도 기록 지우기") { confirmClear = true }
             HorizontalDivider(color = MaterialTheme.extra.hairline)
             SwitchRow("알림 정확도 기록", "알림이 언제·왜 울렸는지 이 휴대폰에만 남겨요(다음 이동부터)", settings.diagnostics) { vm.setDiagnostics(it) }
             if (settings.diagnostics) {
@@ -146,15 +148,15 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, onBack: () -> Unit,
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("길과 기록을 지울까요?") },
-        text = { Text("고정한 길만 남고 모두 지워져요. 되돌릴 수 없어요.") },
+        text = { Text("이전 버전에서 저장한 길과 알림 정확도 기록이 지워져요. 매일 알림은 그대로 남아요. 되돌릴 수 없어요.") },
         confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearRecents() }) { Text("지우기") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("취소") } },
     )
 }
 
-const val PRIVACY_SUMMARY = "곧내림은 사용자가 이동을 시작한 동안에만 위치를 사용하고, 위치는 이 기기 안에서 남은 거리 계산에만 쓰입니다. " +
+const val PRIVACY_SUMMARY = "곧내림은 매일 알림을 켜 두면 앱을 닫았거나 사용하지 않을 때도 위치를 사용합니다. 집이나 회사를 나섰는지 알아채고 내릴 때까지 남은 거리를 계산하는 데만 쓰이고, 이 기기 안에서 처리됩니다. " +
     "내 위치·이동 기록을 서버로 보내지 않으며 계정도 없습니다. 지도에서 고르기를 열면 보고 있는 지역의 지도를 OpenFreeMap 서버에서 받아 오므로 그 지역과 인터넷 주소(IP)가 전달됩니다(이동 중에는 쓰지 않습니다). 장소·주소 검색은 기기의 기본 지오코딩 서비스(Google)를 통해 처리됩니다. " +
-    "저장된 길과 이용 시각은 추천에만 쓰이고, 이 기기에만 저장되며 앱을 지우면 함께 삭제됩니다. " +
+    "알림에 정한 장소와 요일은 이 기기에만 저장되며 앱을 지우면 함께 삭제됩니다. " +
     "알림 정확도 기록을 켜면 역 이름과 알림 시각이 이 기기에 남고, 직접 공유할 때만 밖으로 나갑니다."
 
 @Composable

@@ -47,6 +47,7 @@ class LocationTracker(private val context: Context, private val onFix: (Location
     private val fused by lazy { LocationServices.getFusedLocationProviderClient(context) }
     private val lm by lazy { context.getSystemService(LocationManager::class.java) }
     private var currentIntervalMs = 0L
+    private var lowPower = false
 
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -58,17 +59,19 @@ class LocationTracker(private val context: Context, private val onFix: (Location
     /** 같은 간격이어도 요청을 새로 건다(포그라운드 복귀 후 위치 접근 회복용). */
     fun restart() {
         val interval = currentIntervalMs.takeIf { it > 0 } ?: return
-        stop(); start(interval)
+        stop(); start(interval, lowPower)
     }
 
     // 권한은 첫 줄 hasLocationPermission()에서 확인한다(lint는 헬퍼 함수 안의 확인을 못 본다).
     @SuppressLint("MissingPermission")
-    fun start(intervalMs: Long) {
-        if (!context.hasLocationPermission() || intervalMs == currentIntervalMs) return
+    /** @param saving 출발을 기다리는 동안: GPS 대신 와이파이·기지국 위주로 받는다 */
+    fun start(intervalMs: Long, saving: Boolean = false) {
+        if (!context.hasLocationPermission() || (intervalMs == currentIntervalMs && saving == lowPower)) return
         stop()
         currentIntervalMs = intervalMs
+        lowPower = saving
         if (gmsAvailable) {
-            val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
+            val req = LocationRequest.Builder(if (saving) Priority.PRIORITY_BALANCED_POWER_ACCURACY else Priority.PRIORITY_HIGH_ACCURACY, intervalMs)
                 .setMinUpdateIntervalMillis(intervalMs / 2)
                 .setWaitForAccurateLocation(false)
                 .build()

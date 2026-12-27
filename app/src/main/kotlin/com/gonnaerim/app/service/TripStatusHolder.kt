@@ -48,6 +48,11 @@ object TripStatusHolder {
     /** 알람이 울리는 동안만 값이 있다. 앱 화면은 이때 전체를 '끄기' 화면으로 덮는다. */
     val ringing: StateFlow<Ringing?> = _ringing.asStateFlow()
 
+    private val _watching = MutableStateFlow(false)
+    /** 눌러서 켠 매일 알림이 출발을 기다리는 중 */
+    val watching: StateFlow<Boolean> = _watching.asStateFlow()
+    fun publishWatching(on: Boolean) { _watching.value = on }
+
     fun publish(s: TripStatus?) { _status.value = s }
     /** 앱 화면이 보이는 중이면 알람 화면이 이미 떠 있으므로 위로 뜨는 알림을 반복하지 않는다. */
     @Volatile var uiVisible = false

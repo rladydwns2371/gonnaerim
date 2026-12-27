@@ -58,8 +58,11 @@ object AlertPolicy {
             val isFinal = k == plan.stops.lastIndex
             // 이미 한참 지나간 지점은 늦은 알림으로 혼란을 주지 않도록 건너뛴다(목적지는 예외)
             if (!isFinal && progress.passedIndex > k) continue
-            val arrive = shouldArrive(engine, progress, k)
-            val prepare = arrive || shouldPrepare(engine, progress, k)
+            // 저절로 켜진 이동에서 탄 것을 확인하지 못했으면 크게 울리지 않는다(역 근처에서 신호만 끊긴 것일 수 있다)
+            val unsure = engine.state.auto && !engine.state.departed
+            val due = shouldArrive(engine, progress, k)
+            val arrive = due && !unsure
+            val prepare = due || shouldPrepare(engine, progress, k)
             val arriveKey = AlertEvent.key(k, AlertType.ARRIVE)
             val prepareKey = AlertEvent.key(k, AlertType.PREPARE)
             when {
