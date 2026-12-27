@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,37 +62,44 @@ import com.gonnaerim.app.ui.StopMap
 import com.gonnaerim.app.ui.Tip
 import com.gonnaerim.app.ui.theme.extra
 
-/** 지도에서 고른 곳. [twin]이면 길 건너에 같은 이름의 정류장이 있다. */
-data class MapPick(val name: String, val detail: String, val point: GeoPoint, val isStop: Boolean, val twin: Boolean = false) {
+/** 지도에서 고른 곳. */
+data class MapPick(val name: String, val detail: String, val point: GeoPoint, val isStop: Boolean) {
     fun place() = Place(name, detail, point, isStop = isStop)
 
     companion object {
-        fun of(s: BusStop, twin: Boolean = false) = MapPick(s.name, stopDetail(s), s.point, isStop = true, twin = twin)
-        fun of(g: StopGroup) = of(g.stops.first(), twin = g.stops.size > 1)
+        fun of(s: BusStop) = MapPick(s.name, stopDetail(s), s.point, isStop = true)
+        fun of(g: StopGroup) = of(g.stops.first())
         val Saver = listSaver<MapPick?, Any>(
-            save = { p -> if (p == null) emptyList() else listOf(p.name, p.detail, p.point.lat, p.point.lon, p.isStop, p.twin) },
-            restore = { l -> if (l.isEmpty()) null else MapPick(l[0] as String, l[1] as String, GeoPoint(l[2] as Double, l[3] as Double), l[4] as Boolean, l[5] as Boolean) },
+            save = { p -> if (p == null) emptyList() else listOf(p.name, p.detail, p.point.lat, p.point.lon, p.isStop) },
+            restore = { l -> if (l.isEmpty()) null else MapPick(l[0] as String, l[1] as String, GeoPoint(l[2] as Double, l[3] as Double), l[4] as Boolean) },
         )
     }
 }
 
 private fun stopDetail(s: BusStop) = listOf(s.region, if (s.number.isEmpty()) "" else "정류장 번호 ${s.number}").filter { it.isNotEmpty() }.joinToString(" · ")
 
-/** 지도에서 정류장(또는 길게 눌러 아무 곳)을 고른다. 이름으로 찾으면 그곳으로 지도가 옮겨 간다. */
+/**
+ * 지도를 눌러 정류장이나 아무 곳을 고른다. 이름으로 찾으면 그곳으로 지도만 옮겨 가고, 고르는 것은 언제나 지도를 눌러서 한다
+ * (같은 이름의 길 건너 정류장이 저절로 골라지지 않게).
+ * @param found 검색 화면에서 찾아온 곳
+ * @param onAlso 있으면 "여기에도 울림"을 함께 보여준다
+ */
 @Composable
-fun MapPickScreen(vm: AppViewModel, action: String, initial: MapPick?, onBack: () -> Unit, onPick: (Place) -> Unit) {
+fun MapPickScreen(vm: AppViewModel, action: String, found: MapPick?, onBack: () -> Unit, onPick: (Place) -> Unit, onAlso: ((Place) -> Unit)? = null) {
     val search by vm.search.collectAsStateWithLifecycle()
     val network by vm.network.collectAsStateWithLifecycle()
     val stops by vm.stops.collectAsStateWithLifecycle()
     val here by vm.herePoint.collectAsStateWithLifecycle()
     val keyboard = LocalFocusManager.current
     val context = LocalContext.current
-    var picked by rememberSaveable(stateSaver = MapPick.Saver) { mutableStateOf(initial) }
+    var picked by rememberSaveable(stateSaver = MapPick.Saver) { mutableStateOf<MapPick?>(null) }
+    /** 방금 찾아서 옮겨 온 곳의 이름 */
+    var movedTo by rememberSaveable { mutableStateOf(found?.name) }
     var target by remember { mutableStateOf<MapTarget?>(null) }
     var stopsShown by remember { mutableStateOf(true) }
-    var touched by rememberSaveable { mutableStateOf(initial != null) }
+    var touched by rememberSaveable { mutableStateOf(found != null) }
     var failed by remember { mutableStateOf(false) }
-    val start = remember { (picked?.point ?: here)?.let { MapTarget(it) } ?: MapTarget(SEOUL, 11.0) }
+    val start = remember { (found?.point ?: here)?.let { MapTarget(it) } ?: MapTarget(SEOUL, 11.0) }
 
     LaunchedEffect(Unit) { vm.locateMe() }
     // 지도를 연 뒤 늦게 찾은 내 위치로는, 아직 손대지 않았을 때만 옮긴다
@@ -98,11 +107,12 @@ fun MapPickScreen(vm: AppViewModel, action: String, initial: MapPick?, onBack: (
     fun leave() { vm.setMapCenter(null); onBack() }
     BackHandler { if (search.query.isNotEmpty()) vm.clearSearch() else leave() }
 
-    fun go(p: GeoPoint, pick: MapPick?) {
+    fun go(p: GeoPoint, name: String) {
         keyboard.clearFocus()
         vm.clearSearch()
         touched = true
-        picked = pick
+        picked = null
+        movedTo = name
         target = MapTarget(p, STOP_ZOOM)
     }
 
@@ -138,29 +148,30 @@ fun MapPickScreen(vm: AppViewModel, action: String, initial: MapPick?, onBack: (
             if (search.query.isNotBlank()) LazyColumn(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             ) {
-                searchResults(search, network, here, places = true, onStop = { go(it.stops.first().point, MapPick.of(it)) },
-                    // 역 출구 쪽 정류장을 고르러 온 것일 수 있어 지도만 옮긴다
-                    onStation = { go(it.point, null) }, onPlace = { go(it.point, MapPick(it.name, it.address, it.point, isStop = false)) })
+                searchResults(search, network, here, places = true, onStop = { go(it.stops.first().point, it.stops.first().name) },
+                    onStation = { go(it.point, "${it.name}역".replace("역역", "역")) }, onPlace = { go(it.point, it.name) })
             }
         }
         if (search.query.isBlank()) Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 20.dp)) {
             val p = picked
-            Text(p?.name ?: if (stopsShown) "정류장을 눌러 고르세요" else "지도를 확대하면 정류장이 보여요", style = MaterialTheme.typography.titleLarge,
+            Text(p?.name ?: if (!stopsShown) "지도를 확대하면 정류장이 보여요" else movedTo?.let { "$it 근처예요" } ?: "울릴 곳을 누르세요", style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
             Spacer(Modifier.height(4.dp))
             Tip(when {
-                p == null -> "정류장이 없는 곳은 길게 누르면 돼요"
-                p.twin -> "${p.detail}\n길 건너 정류장이면 지도에서 눌러 바꿔 주세요"
+                p == null -> if (movedTo != null) "지도에서 울릴 곳을 눌러 주세요" else "정류장이 아닌 곳도 누를 수 있어요"
                 else -> listOfNotNull(p.detail.ifBlank { null }, here?.let { "여기서 ${TripFormat.distance(distanceMeters(it, p.point))}" }).joinToString(" · ")
             })
             Spacer(Modifier.height(16.dp))
             PrimaryButton(action, enabled = p != null, onClick = {
                 if (p != null) { vm.setMapCenter(null); onPick(p.place()) }
             })
+            if (onAlso != null) TextButton(enabled = p != null, onClick = { if (p != null) { vm.setMapCenter(null); onAlso(p.place()) } },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).heightIn(min = 48.dp)) { Text(ALSO_HERE) }
         }
     }
 }
 
+internal const val ALSO_HERE = "여기에도 울림"
 private val SEOUL = GeoPoint(37.5665, 126.9780)
-/** 길게 눌러 고른 곳의 이름을 붙일 만큼 가까운 정류장 */
+/** 눌러서 고른 곳의 이름을 붙일 만큼 가까운 정류장 */
 private const val NEAR_STOP_M = 200.0

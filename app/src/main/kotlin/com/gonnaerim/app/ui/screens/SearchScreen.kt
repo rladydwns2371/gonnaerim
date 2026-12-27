@@ -67,7 +67,7 @@ import com.gonnaerim.app.ui.theme.extra
 @Composable
 fun SearchScreen(
     vm: AppViewModel, title: String, onBack: () -> Unit, onStation: (Station) -> Unit, onPlace: ((Place) -> Unit)?,
-    nearby: List<Pair<Station, Double>> = emptyList(), mapAction: String = "여기서 내리기",
+    nearby: List<Pair<Station, Double>> = emptyList(), mapAction: String = "여기서 울림", onAlso: ((Place) -> Unit)? = null,
 ) {
     val search by vm.search.collectAsStateWithLifecycle()
     val network by vm.network.collectAsStateWithLifecycle()
@@ -80,7 +80,7 @@ fun SearchScreen(
     val context = LocalContext.current
     val canMap = remember { mapSupported(context) }
     if (map && canMap && onPlace != null) {
-        MapPickScreen(vm, mapAction, initial, onBack = { map = false; initial = null; vm.clearSearch() }, onPick = onPlace)
+        MapPickScreen(vm, mapAction, initial, onBack = { map = false; initial = null; vm.clearSearch() }, onPick = onPlace, onAlso = onAlso)
         return
     }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }

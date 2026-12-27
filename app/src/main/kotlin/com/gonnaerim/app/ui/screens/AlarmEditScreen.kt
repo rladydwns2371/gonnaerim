@@ -67,10 +67,12 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
         val via = p == Picking.GO_VIA || p == Picking.BACK_VIA
         val dir = if (p == Picking.GO || p == Picking.GO_VIA) Direction.GO else Direction.BACK
         SearchScreen(
-            vm, if (via) "어디서 갈아타세요?" else if (dir == Direction.GO) "갈 때 어디서 내리세요?" else "올 때 어디서 내리세요?",
+            vm, if (via) "또 어디서 울릴까요?" else if (dir == Direction.GO) "갈 때 어디서 내리세요?" else "올 때 어디서 내리세요?",
             onBack = { picking = null; vm.clearSearch() },
             onStation = { picking = null; vm.pickStation(dir, it, via) }, onPlace = { picking = null; vm.pickPlace(dir, it, via) },
-            mapAction = if (via) "여기서도 알림" else "여기서 내리기",
+            mapAction = if (via) ALSO_HERE else "여기서 울림",
+            // 내릴 곳을 이미 정했으면, 바꾸지 않고 울릴 곳을 더할 수도 있다
+            onAlso = if (!via && (if (dir == Direction.GO) d.go else d.back).dest != null) { p2 -> picking = null; vm.pickPlace(dir, p2, via = true) } else null,
         )
         return
     }
@@ -136,7 +138,7 @@ private fun LegEditor(title: String, leg: LegDraft, onPick: () -> Unit, onVia: (
             IconButton(onClick = { onChange(leg.copy(vias = leg.vias.filterIndexed { n, _ -> n != i })) }) { AppIcon(R.drawable.ic_close, "${v.name} 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
         }
     }
-    TextButton(onClick = onVia) { Text("다른 곳에서도 울리기") }
+    TextButton(onClick = onVia) { Text("다른 곳에도 울림 추가") }
 }
 
 @Composable

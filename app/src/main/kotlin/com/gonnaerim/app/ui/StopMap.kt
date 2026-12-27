@@ -136,8 +136,13 @@ fun StopMap(
                 val tapped = GeoPoint(at.latitude, at.longitude)
                 val stop = if (m.cameraPosition.zoom < MIN_STOP_ZOOM) null
                 else stopsNow?.nearest(tapped, distanceMeters(tapped, GeoPoint(edge.latitude, edge.longitude)))
-                stop?.let { onStopNow(it) }
-                stop != null
+                when {
+                    stop != null -> onStopNow(stop)
+                    // 멀리서 보며 누르면 어디인지 정확하지 않다: 먼저 그곳으로 가까이 간다
+                    m.cameraPosition.zoom < MIN_STOP_ZOOM -> m.easeCamera(CameraUpdateFactory.newLatLngZoom(at, STOP_ZOOM), 400)
+                    else -> onSpotNow(tapped)
+                }
+                true
             }
             m.addOnMapLongClickListener { at -> onSpotNow(GeoPoint(at.latitude, at.longitude)); true }
             map = m

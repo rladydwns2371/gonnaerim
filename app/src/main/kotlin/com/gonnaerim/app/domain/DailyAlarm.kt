@@ -144,13 +144,15 @@ class DepartureWatch {
 /** 출발이 확인된 곳에서 내릴 곳까지의 계산용 길. 화면에 길을 안내하려는 것이 아니다. */
 object AlarmPlanner {
     fun plan(net: SubwayNetwork, from: GeoPoint, leg: AlarmLeg, alerts: AlertSettings): TripPlan {
+        // 더한 순서와 상관없이 가까운 곳부터 지난다고 본다(순서가 뒤바뀌면 먼저 지나는 곳에서 울리지 않는다)
+        val vias = leg.vias.sortedBy { distanceMeters(from, it.point) }
         if (leg.byBus) {
-            val points = leg.vias + leg.dest
+            val points = vias + leg.dest
             var at = from
             val parts = points.map { p -> TripPlan.toPoint(p.name, at, p.point, alerts).also { at = p.point } }
             return TripPlan.join(parts, alerts)
         }
-        return JourneyPlanner(net).suggest(Spot("출발", from), leg.dest.spot, leg.vias.map { it.spot }, alerts).firstOrNull { it.usesRail }?.plan
+        return JourneyPlanner(net).suggest(Spot("출발", from), leg.dest.spot, vias.map { it.spot }, alerts).firstOrNull { it.usesRail }?.plan
             ?: TripPlan.toPoint(leg.dest.name, from, leg.dest.point, alerts)
     }
 }

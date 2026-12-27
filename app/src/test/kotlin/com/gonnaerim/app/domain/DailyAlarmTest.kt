@@ -93,6 +93,12 @@ class DailyAlarmTest {
         assertEquals(listOf("다리역", "사과"), p.alertStopIndices.map { p.stops[it].name })
     }
 
+    @Test fun `울릴 곳을 더한 순서가 뒤바뀌어도 지나는 순서대로 알린다`() {
+        fun at(name: String, km: Double) = AlarmPlace(name, TestFixtures.pointNorth(km).lat, 127.0)
+        val p = AlarmPlanner.plan(TestFixtures.network, TestFixtures.pointNorth(0.0), AlarmLeg(place("a4"), byBus = true, vias = listOf(at("둘째", 2.0), at("첫째", 1.0))), AlertSettings())
+        assertEquals(listOf("첫째", "둘째", "라온"), p.alertStopIndices.map { p.stops[it].name })
+    }
+
     /** 역에서 [startSouthKm]만큼 떨어진 곳에서 켜져, 역 지점을 지나지 않고 노선을 따라 북쪽으로 달린다. 울린 곳들을 돌려준다. */
     private fun rideNorth(plan: TripPlan, fromKm: Double): List<String> {
         val e = ProgressEngine(plan, EngineState(startMs = 0, auto = true))
