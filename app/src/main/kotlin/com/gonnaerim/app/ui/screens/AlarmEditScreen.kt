@@ -42,6 +42,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.PaddingValues
 import com.gonnaerim.app.R
 import com.gonnaerim.app.domain.AlarmStop
 import com.gonnaerim.app.ui.AlarmDraft
@@ -52,7 +54,7 @@ import com.gonnaerim.app.ui.SectionLabel
 import com.gonnaerim.app.ui.Segmented
 import com.gonnaerim.app.ui.Slot
 import com.gonnaerim.app.ui.Tip
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 /** 매일 알림 하나를 정한다: 출발지(선택), 울릴 곳들과 타는 것, 요일. 시각은 묻지 않는다. */
 @Composable
@@ -79,7 +81,7 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = vm::closeEdit) { AppIcon(R.drawable.ic_back, "뒤로") }
             Text(if (d.isNew) "새 알림" else "알림 고치기", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            if (!d.isNew) TextButton(onClick = { confirmDelete = true }) { Text("삭제") }
+            if (!d.isNew) TextButton(onClick = { confirmDelete = true }) { Text("삭제", color = MaterialTheme.colors.error) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             SectionLabel("출발지")
@@ -90,8 +92,8 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
                 StopEditor(v, onPick = { pick(Slot.VIA, i) }, onRemove = { vm.updateEdit { it.copy(vias = it.vias.filterIndexed { n, _ -> n != i }) } },
                     onChange = { s -> vm.updateEdit { it.copy(vias = it.vias.mapIndexed { n, o -> if (n == i) s else o }) } })
             }
-            TextButton(onClick = { pick(Slot.VIA) }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
-                AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.colorScheme.primary, size = 20.dp)
+            TextButton(onClick = { pick(Slot.VIA) }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp), contentPadding = PaddingValues(end = 12.dp)) {
+                AppIcon(R.drawable.ic_add, null, tint = MaterialTheme.colors.actionText, size = 20.dp)
                 Spacer(Modifier.width(6.dp))
                 Text("갈아타는 곳 추가")
             }
@@ -105,11 +107,11 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
             }
 
             SectionLabel("이름")
-            OutlinedTextField(d.name, { v -> vm.updateEdit { it.copy(name = v.take(AppViewModel.NAME_MAX)) } }, Modifier.fillMaxWidth(), placeholder = { Text("출근") }, singleLine = true, shape = MaterialTheme.shapes.medium)
+            OutlinedTextField(d.name, { v -> vm.updateEdit { it.copy(name = v.take(AppViewModel.NAME_MAX)) } }, Modifier.fillMaxWidth(), placeholder = { Text("출근") }, singleLine = true, shape = MaterialTheme.shapes.large)
 
             Spacer(Modifier.height(16.dp))
-            Tip("하루에 한 번 울리고, 밤 12시가 지나면 다시 준비돼요. 또 울리게 하려면 목록에서 복제해 주세요. 지하철 환승역은 넣지 않아도 알려드려요.", color = MaterialTheme.extra.muted)
-            if (!d.isNew) TextButton(onClick = onStartNow, modifier = Modifier.padding(top = 8.dp)) { Text("이미 출발했어요 · 지금 켜기") }
+            Tip("하루에 한 번 울리고, 밤 12시가 지나면 다시 준비돼요. 또 울리게 하려면 목록에서 복제해 주세요. 지하철 환승역은 넣지 않아도 알려드려요.", color = MaterialTheme.colors.muted)
+            if (!d.isNew) TextButton(onClick = onStartNow, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp), contentPadding = PaddingValues(end = 12.dp)) { Text("이미 출발했어요 · 지금 켜기") }
             Spacer(Modifier.height(24.dp))
         }
         PrimaryButton(d.missing ?: "저장", onClick = onSave, enabled = d.missing == null, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp))
@@ -118,7 +120,7 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("이 알림을 지울까요?") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteEdit() }) { Text("지우기") } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteEdit() }) { Text("지우기", color = MaterialTheme.colors.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
     )
 }
@@ -135,18 +137,18 @@ private fun StopEditor(stop: AlarmStop?, onPick: () -> Unit, onRemove: (() -> Un
 @Composable
 private fun PlaceBox(name: String?, empty: String, icon: Int, onPick: () -> Unit, onRemove: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceVariant)
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(MaterialTheme.shapes.large).border(1.dp, MaterialTheme.colors.fieldBorder, MaterialTheme.shapes.large)
             .clickable(role = Role.Button, onClick = onPick).padding(start = 18.dp, end = if (onRemove == null) 18.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(icon, null, tint = MaterialTheme.extra.muted, size = 22.dp)
+        AppIcon(icon, null, tint = MaterialTheme.colors.muted, size = 22.dp)
         Spacer(Modifier.width(10.dp))
         Text(name ?: empty, style = if (name == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge,
-            color = if (name == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (name == null) MaterialTheme.colors.muted else MaterialTheme.colors.text,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
         Spacer(Modifier.width(8.dp))
-        Text(if (name == null) "고르기" else "바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted)
-        if (onRemove != null) IconButton(onClick = onRemove) { AppIcon(R.drawable.ic_close, "$name 빼기", tint = MaterialTheme.extra.muted, size = 20.dp) }
+        Text(if (name == null) "고르기" else "바꾸기", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colors.secondaryAction)
+        if (onRemove != null) IconButton(onClick = onRemove) { AppIcon(R.drawable.ic_close, "$name 빼기", tint = MaterialTheme.colors.muted, size = 20.dp) }
     }
 }
 
@@ -154,8 +156,8 @@ private fun PlaceBox(name: String?, empty: String, icon: Int, onPick: () -> Unit
 private fun Day(label: String, on: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) {
     Box(
         modifier.heightIn(min = 44.dp).aspectRatio(1f, matchHeightConstraintsFirst = false).clip(CircleShape)
-            .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (on) Modifier.background(MaterialTheme.colors.selection) else Modifier.border(1.dp, MaterialTheme.colors.fieldBorder, CircleShape))
             .toggleable(on, role = Role.Checkbox, onValueChange = onChange).semantics { contentDescription = "${label}요일" },
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
+    ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colors.onSelection else MaterialTheme.colors.muted) }
 }

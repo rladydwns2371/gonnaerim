@@ -33,4 +33,4 @@
 
 ## 스크린샷(필요: 휴대폰 2~8장, 1080×1920 이상) — 후보
 docs/screenshots: 07_search, 14_plan_transfer, 10_trip_mid, 11_notification_shade, 13_arrived, 05_test_alert
-→ 출시 전 문구 오버레이 버전 제작 필요. 그래픽 이미지(1024×500) 미제작.
+→ 출시 전 문구 오버레이 버전 제작 필요. 그래픽 이미지(1024×500)는 feature_1024x500.png. 스크린샷은 새 디자인(D-045)으로 다시 찍어야 함.

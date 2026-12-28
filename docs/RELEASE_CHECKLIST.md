@@ -23,7 +23,7 @@
 ## 스토어
 - 🟡 등록정보 문구·ASO — store/LISTING.md
 - 🟡 스크린샷 원본 — docs/screenshots (문구 오버레이 버전 ⬜)
-- ⬜ 그래픽 이미지 1024×500, 고해상도 아이콘 512×512 (벡터 마크에서 export)
+- ✅ 그래픽 이미지 1024×500, 고해상도 아이콘 512×512 (`scripts/brand_assets.py` → docs/store/)
 - 🔒 개발자 계정(25 USD, 신원 확인)
 
 ## 테스트 트랙

@@ -13,7 +13,8 @@
 - 위치·검색어를 외부로 전송하는 기능, 계정, 유료 API, 외부 배포·Play 제출·git push는 사용자 승인 필요.
 - 저장소는 public(github.com/rladydwns2371/gonnaerim). 키·토큰·서명 파일·개인정보를 커밋하지 않는다(Secret Scan이 막음, `.github/workflows/README.md`).
 - 추정값은 추정이라고 표시한다(Confidence). 잘못된 정보를 확정적으로 보여주지 않는다.
-- UI 문구는 짧은 해요체. 색·간격은 `ui/theme/Theme.kt` 토큰만 사용(docs/DESIGN_SYSTEM.md).
+- **UI 작업(화면·알림·아이콘·색·문구) 전에는 `docs/DESIGN_SYSTEM.md`를 반드시 읽고 따른다.** 색은 뜻 이름(`MaterialTheme.colors`)으로만 쓰고, 빨강(`urgent`)은 하차 알람 전용이다. 규칙을 바꿔야 하면 문서와 DECISIONS.md를 함께 고친다. 화면은 라이트·다크 모두 에뮬레이터 캡처로 확인한다.
+- UI 문구는 짧은 해요체. 아이콘·워드마크는 `scripts/brand_assets.py`로 만든다.
 - 의존성 추가는 이유를 DECISIONS.md에 한 줄로 남긴다. DI 프레임워크·Room은 쓰지 않는다(규모 대비 과함).
 - 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py` (ODbL 출처 표기 유지). 버스정류장은 `scripts/build_bus_stops.py`(연 1회).
 

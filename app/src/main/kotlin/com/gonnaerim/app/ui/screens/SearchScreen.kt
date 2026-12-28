@@ -58,7 +58,7 @@ import com.gonnaerim.app.ui.SearchState
 import com.gonnaerim.app.ui.SectionLabel
 import com.gonnaerim.app.ui.lineColor
 import com.gonnaerim.app.ui.mapSupported
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 /**
  * 목적지·갈아탈 곳·타는 역을 고르는 한 가지 검색 화면. 열자마자 입력할 수 있다.
@@ -86,7 +86,7 @@ fun SearchScreen(
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     BackHandler(onBack = onBack)
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { AppIcon(R.drawable.ic_back, "뒤로") }
             Box(Modifier.weight(1f)) {
@@ -103,7 +103,7 @@ fun SearchScreen(
                     }
                 } else item {
                     Text(if (onPlace != null) "역, 버스정류장, 장소, 주소로 찾을 수 있어요. 역은 초성(ㅈㅅ)도 돼요" else "역 이름이나 초성(ㅈㅅ)으로 찾을 수 있어요",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 20.dp, start = 4.dp))
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colors.muted, modifier = Modifier.padding(top = 20.dp, start = 4.dp))
                 }
                 return@LazyColumn
             }
@@ -155,9 +155,9 @@ private fun StopRow(g: StopGroup, here: GeoPoint?, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(g.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        here?.let { Text(TripFormat.distance(distanceMeters(it, first.point)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(start = 12.dp)) }
+        here?.let { Text(TripFormat.distance(distanceMeters(it, first.point)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, modifier = Modifier.padding(start = 12.dp)) }
     }
 }
 
@@ -171,33 +171,33 @@ private fun MapRow(onClick: () -> Unit) {
         AppIcon(R.drawable.ic_map, null)
         Column(Modifier.padding(start = 16.dp)) {
             Text("지도에서 고르기", style = MaterialTheme.typography.titleMedium)
-            Text("지도를 열면 보는 지역이 지도 서버로 전달돼요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            Text("지도를 열면 보는 지역이 지도 서버로 전달돼요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
         }
     }
 }
 
 @Composable
 private fun Empty(text: String) =
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.extra.muted, modifier = Modifier.padding(vertical = 8.dp))
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colors.muted, modifier = Modifier.padding(vertical = 8.dp))
 
 @Composable
 internal fun SearchField(value: String, placeholder: String, focus: FocusRequester, onChange: (String) -> Unit, onClear: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 4.dp),
+            .background(MaterialTheme.colors.surface).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.extra.muted)
+            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colors.muted)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colors.text),
+                cursorBrush = SolidColor(MaterialTheme.colors.focus),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
-        if (value.isNotEmpty()) IconButton(onClick = onClear) { AppIcon(R.drawable.ic_close, "지우기", tint = MaterialTheme.extra.muted, size = 20.dp) }
+        if (value.isNotEmpty()) IconButton(onClick = onClear) { AppIcon(R.drawable.ic_close, "지우기", tint = MaterialTheme.colors.muted, size = 20.dp) }
     }
 }
 
@@ -212,7 +212,7 @@ fun StationRow(st: Station, network: SubwayNetwork?, trailing: String? = null, o
         Row(Modifier.padding(start = 10.dp).weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             st.lineIds.mapNotNull { network?.lines?.get(it) }.take(5).forEach { LineMark(it.name, lineColor(it.color)) }
         }
-        trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted) }
+        trailing?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted) }
     }
 }
 
@@ -224,7 +224,7 @@ internal fun PlaceRow(p: Place, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(p.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (p.address.isNotBlank()) Text(p.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (p.address.isNotBlank()) Text(p.address, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

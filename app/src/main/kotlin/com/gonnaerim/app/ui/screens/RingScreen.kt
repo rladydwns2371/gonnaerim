@@ -60,6 +60,7 @@ import androidx.core.view.WindowCompat
 import com.gonnaerim.app.R
 import com.gonnaerim.app.service.Ringing
 import com.gonnaerim.app.ui.AppIcon
+import com.gonnaerim.app.ui.theme.colors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -69,10 +70,10 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun RingScreen(r: Ringing, place: String?, onSilence: () -> Unit, onNotYet: () -> Unit) {
-    val on = MaterialTheme.colorScheme.onPrimary
+    val on = MaterialTheme.colors.onUrgent
     val type = MaterialTheme.typography
     BackHandler {} // 뒤로 가기로는 닫히지 않는다
-    // 주홍 바탕에서 시계·배터리 아이콘이 읽히도록 잠시 글자색과 맞춘다
+    // 빨강 바탕에서 시계·배터리 아이콘이 읽히도록 잠시 글자색과 맞춘다
     val window = LocalActivity.current?.window
     DisposableEffect(window, on) {
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
@@ -86,7 +87,7 @@ fun RingScreen(r: Ringing, place: String?, onSilence: () -> Unit, onNotYet: () -
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary)
+        Modifier.fillMaxSize().background(MaterialTheme.colors.urgent)
             // 덮고 있는 아래 화면이 눌리지 않게 한다
             .pointerInput(Unit) { detectTapGestures {} }
             .statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 20.dp),
@@ -100,7 +101,9 @@ fun RingScreen(r: Ringing, place: String?, onSilence: () -> Unit, onNotYet: () -
                     val before = r.title.substring(0, at).trim()
                     val after = r.title.substring(at + place.length).trimStart(',', ' ')
                     if (before.isNotEmpty()) Text(before, style = type.displaySmall, color = on)
-                    val big = type.displayLarge.let { if (place.length > 5) it.copy(fontSize = it.fontSize * 0.7f, lineHeight = it.lineHeight * 0.75f) else it }
+                    // 앱에서 가장 큰 글자. 팔을 뻗은 거리에서 졸다 깨도 읽히게
+                    val scale = when { place.length <= 3 -> 1.35f; place.length <= 5 -> 1f; else -> 0.72f }
+                    val big = type.displayLarge.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) }
                     Text(place, style = big, color = on)
                     if (after.isNotEmpty()) Text(after, style = type.displaySmall, color = on)
                 } else Text(r.title, style = type.displaySmall, color = on)
@@ -130,7 +133,7 @@ private fun SlideToStop(onStop: () -> Unit) {
     var width by remember { mutableIntStateOf(0) }
     val travel = (width - with(LocalDensity.current) { TRACK.toPx() }).coerceAtLeast(1f)
     Box(
-        Modifier.fillMaxWidth().height(TRACK).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer)
+        Modifier.fillMaxWidth().height(TRACK).clip(CircleShape).background(MaterialTheme.colors.onUrgent)
             .onSizeChanged { width = it.width }
             .systemGestureExclusion() // 화면 가장자리에서 밀어도 뒤로 가기로 잡히지 않게
             .draggable(
@@ -143,11 +146,11 @@ private fun SlideToStop(onStop: () -> Unit) {
             .clearAndSetSemantics { role = Role.Button; contentDescription = "알람 끄기"; onClick { stop(); true } },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text("밀어서 끄기", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center,
+        Text("밀어서 끄기", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colors.urgent, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(start = TRACK, end = 24.dp).graphicsLayer { alpha = 1f - (x.value / travel).coerceIn(0f, 1f) })
-        Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(TRACK).padding(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(TRACK).padding(8.dp).clip(CircleShape).background(MaterialTheme.colors.urgent), contentAlignment = Alignment.Center) {
             // 뒤로 가기 화살표를 뒤집어 쓴다
-            AppIcon(R.drawable.ic_back, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp).graphicsLayer { scaleX = -1f })
+            AppIcon(R.drawable.ic_back, null, tint = MaterialTheme.colors.onUrgent, modifier = Modifier.size(32.dp).graphicsLayer { scaleX = -1f })
         }
     }
 }
