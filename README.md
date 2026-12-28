@@ -5,7 +5,7 @@
 [![CodeQL](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml/badge.svg)](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml)
 
 한 번 정해 두면 매일 출발할 때 저절로 켜져, 지하철·버스에서 **내릴 곳까지 얼마나 남았는지** 알림창·상태 표시줄에 계속 보여 주고, **내리기 직전에 확실하게 깨워 주는** Android 앱입니다.
-서버·계정 없이 동작하고, 위치 계산은 모두 기기 안에서 합니다. 지도에서 정류장을 고를 때만 보고 있는 지역이 지도 서버(OpenFreeMap)로 전달됩니다.
+서버·계정 없이 동작하고, 위치 계산은 모두 기기 안에서 합니다. 밖으로 나가는 것은 내릴 곳을 고를 때뿐입니다: 지도를 열면 보고 있는 지역이 지도 서버(OpenFreeMap)로, 검색어는 주소를 찾기 위해 휴대폰의 지오코딩 서비스(Google)로 전달됩니다.
 
 | 매일 알림 | 알림 정하기 | 이동 중 | 알림창 | 내릴 때(잠금 화면) |
 |---|---|---|---|---|
