@@ -1,5 +1,7 @@
 package com.gonnaerim.app.notify
 
+import androidx.compose.ui.graphics.toArgb
+import com.gonnaerim.app.ui.theme.Brand
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -28,7 +30,10 @@ object TripNotifications {
     const val ERROR_ID = 1003
     const val EARLY_ID = 1004
     const val ASK_ID = 1005
-    private const val BRAND = 0xFFD63A12.toInt()
+    private val NAVY = Brand.Navy.toArgb()
+    /** 버스·도보 구간과 갈아타는 점 */
+    private val FREE = Brand.Steel.toArgb()
+    private val URGENT = Brand.Urgent.toArgb()
     private const val SCALE = 1000
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
@@ -62,6 +67,7 @@ object TripNotifications {
             .setSmallIcon(R.drawable.ic_stat_gonnaerim)
             .setContentTitle(ringing?.title ?: TripFormat.headline(plan, p))
             .setContentText(TripFormat.detail(plan, p, nowMs))
+            .setColor(if (ringing != null) URGENT else NAVY)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -96,6 +102,7 @@ object TripNotifications {
         .setSmallIcon(R.drawable.ic_stat_gonnaerim)
         .setContentTitle(w?.let { "${it.alarm.name} 알림 켜짐" } ?: "알림을 켜는 중")
         .setContentText(w?.let { "출발하면 따라가서 ${it.dest.name}에서 알려드려요" })
+        .setColor(NAVY)
         .setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setShowWhen(false)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setContentIntent(openApp(context))
@@ -108,7 +115,7 @@ object TripNotifications {
         .setSmallIcon(R.drawable.ic_stat_gonnaerim)
         .setContentTitle("${w.alarm.name} 알림을 켤까요?")
         .setContentText("누르면 켜지고, ${w.dest.name}에서 알려드려요")
-        .setColor(BRAND)
+        .setColor(NAVY)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         .setAutoCancel(true)
         .setTimeoutAfter(18 * 60 * 60_000L)
@@ -127,12 +134,12 @@ object TripNotifications {
         for (i in plan.legEnds) {
             val s = plan.stops[i]
             val len = ((s.cumMeters - segStart) / total * SCALE).roundToInt().coerceAtLeast(1)
-            val color = if (plan.segmentIsFree(i - 1)) BRAND else lineColor(s.lineId)
+            val color = if (plan.segmentIsFree(i - 1)) FREE else lineColor(s.lineId)
             segments += NotificationCompat.ProgressStyle.Segment(len).setColor(color)
             segStart = s.cumMeters
             if (i != plan.stops.lastIndex) {
                 points += NotificationCompat.ProgressStyle.Point((s.cumMeters / total * SCALE).roundToInt().coerceIn(1, SCALE - 1))
-                    .setColor(BRAND)
+                    .setColor(FREE)
             }
         }
         style.setProgressSegments(segments)
@@ -147,7 +154,7 @@ object TripNotifications {
     }
     private val lineNames = mutableMapOf<String, String>()
     fun registerLineNames(names: Map<String, String>) { lineNames.putAll(names) }
-    private fun lineColor(id: String?): Int = id?.let { lineColors[it] } ?: BRAND
+    private fun lineColor(id: String?): Int = id?.let { lineColors[it] } ?: FREE
 
     /** 미리 알림: 버튼 없이 한 번 보이고 만다. */
     fun early(context: Context, r: Ringing): Notification = base(context, NotificationChannels.EARLY, r)
@@ -173,7 +180,7 @@ object TripNotifications {
         .setContentTitle(r.title)
         .setContentText(r.text)
         .setStyle(NotificationCompat.BigTextStyle().bigText(r.text))
-        .setColor(BRAND)
+        .setColor(if (channel == NotificationChannels.ALERT) URGENT else NAVY)
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
     /** 제목은 한눈에 읽고 바로 움직일 수 있게. 추정이면 단정하지 않는다. */

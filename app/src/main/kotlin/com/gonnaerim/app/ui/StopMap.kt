@@ -32,7 +32,7 @@ import com.gonnaerim.app.domain.BusStop
 import com.gonnaerim.app.domain.BusStops
 import com.gonnaerim.app.domain.GeoPoint
 import com.gonnaerim.app.domain.distanceMeters
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -85,8 +85,8 @@ fun StopMap(
 ) {
     val context = LocalContext.current
     val dark = isSystemInDarkTheme()
-    val c = MaterialTheme.colorScheme
-    val colors = MapColors(pin = c.secondary, onPin = c.onSecondary, picked = c.primary, onPicked = c.onPrimary, here = MaterialTheme.extra.ok, halo = c.background, text = c.onSurface)
+    val c = MaterialTheme.colors
+    val colors = MapColors(pin = c.muted, onPin = c.background, picked = c.selection, onPicked = c.onSelection, here = c.success, halo = c.background, text = c.text)
     val tapPx = with(LocalDensity.current) { 28.dp.toPx() }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }

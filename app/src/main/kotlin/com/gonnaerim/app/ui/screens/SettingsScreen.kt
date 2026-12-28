@@ -25,7 +25,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.gonnaerim.app.ui.AppSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +56,7 @@ import com.gonnaerim.app.ui.SectionLabel
 import com.gonnaerim.app.ui.Segmented
 import com.gonnaerim.app.ui.SystemChecks
 import com.gonnaerim.app.ui.Tip
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 @Composable
 fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFixAuto: () -> Unit, onBack: () -> Unit, onAskLocation: () -> Unit, onAskNotifications: () -> Unit) {
@@ -79,15 +79,15 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
             SectionLabel("미리 알림 (짧은 진동)")
             Segmented(listOf(0, 1, 2, 3), a.earlyStops, { if (it == 0) "끄기" else "${it}역 전" }, { vm.updateAlerts(a.copy(earlyStops = it)) })
             Text(if (a.earlyStops == 0) "내릴 때 한 번만 알려드려요" else "버스는 ${TripFormat.distance(a.earlyMeters)} 전에 알려드려요",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, modifier = Modifier.padding(top = 8.dp))
 
             SectionLabel("내릴 때 알림 (끌 때까지)")
             SwitchRow("알람 소리", "무음 모드에서도 울려요. 끄면 진동만 와요", a.alarmSound) { vm.updateAlerts(a.copy(alarmSound = it)) }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             SwitchRow("더 일찍 울리기", "짐이 많거나 천천히 내릴 때. 지하철은 앞 역에 들어설 때부터 울려요", a.roomy) { vm.updateAlerts(a.copy(roomy = it)) }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             SwitchRow("이어폰 음성 안내", "이어폰을 끼고 있으면 내릴 역을 말해 드려요", a.speak) { vm.updateAlerts(a.copy(speak = it)) }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             LinkRow("어떻게 울리는지 미리 보기") { SystemChecks.startTestAlert(context, a.alarmSound) }
 
             SectionLabel("알림이 제대로 오나요?")
@@ -96,34 +96,34 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
                 checks.approximateOnly -> "대략적인 위치만 허용됨 · 정확한 위치가 필요해요"
                 else -> "허용됨"
             }, onAskLocation)
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             CheckRow("저절로 켜기", auto, if (auto) "출발하면 켜져요" else "꺼짐 · 위치를 '항상 허용'으로 바꿔 주세요", onFixAuto)
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             CheckRow("알림", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 · 소리와 진동만 와요", onAskNotifications)
             checks.fullScreen?.let { full ->
-                HorizontalDivider(color = MaterialTheme.extra.hairline)
+                HorizontalDivider(color = MaterialTheme.colors.border)
                 CheckRow("잠긴 화면에 알람 띄우기", full, if (full) "화면이 꺼져 있어도 끄는 화면이 떠요" else "꺼짐 · 울릴 때 화면이 저절로 뜨지 않아요") { SystemChecks.openFullScreenSettings(context) }
             }
             if (checks.alarmMuted && a.alarmSound) {
-                HorizontalDivider(color = MaterialTheme.extra.hairline)
+                HorizontalDivider(color = MaterialTheme.colors.border)
                 CheckRow("알람 볼륨", false, "0이에요 · 소리가 나지 않아요") { openSafely(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
             }
             checks.liveUpdates?.let { live ->
-                HorizontalDivider(color = MaterialTheme.extra.hairline)
+                HorizontalDivider(color = MaterialTheme.colors.border)
                 CheckRow("상단 표시줄 실시간 정보", live, if (live) "상태 표시줄에 남은 역이 보여요" else "꺼짐 · 알림 창에서만 보여요") { SystemChecks.openLiveUpdateSettings(context) }
             }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             CheckRow("배터리 최적화 예외", checks.batteryUnrestricted, if (checks.batteryUnrestricted) "화면이 꺼져도 안정적" else "알림이 늦거나 끊겼다면 켜 주세요") { SystemChecks.openBatterySettings(context) }
             if (!checks.batteryUnrestricted) { Spacer(Modifier.height(8.dp)); Tip(SystemChecks.manufacturerTip) }
 
             SectionLabel("개인정보와 데이터")
             LinkRow("개인정보 처리방침") { showPrivacy = !showPrivacy }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             LinkRow("예전 길과 정확도 기록 지우기") { confirmClear = true }
-            HorizontalDivider(color = MaterialTheme.extra.hairline)
+            HorizontalDivider(color = MaterialTheme.colors.border)
             SwitchRow("알림 정확도 기록", "언제 저절로 켜지고 왜 울렸는지 이 휴대폰에만 남겨요", settings.diagnostics) { vm.setDiagnostics(it) }
             if (settings.diagnostics) {
-                HorizontalDivider(color = MaterialTheme.extra.hairline)
+                HorizontalDivider(color = MaterialTheme.colors.border)
                 LinkRow("기록 공유하기") { shareLog(context) }
             }
             if (showPrivacy) { Spacer(Modifier.height(8.dp)); Tip(PRIVACY_SUMMARY) }
@@ -134,7 +134,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
                     openSafely(context, feedbackIntent())
                 }
                 if (AppLinks.FEEDBACK_EMAIL.isNotEmpty() && AppLinks.IOS_WAITLIST_URL.isNotEmpty())
-                    HorizontalDivider(color = MaterialTheme.extra.hairline)
+                    HorizontalDivider(color = MaterialTheme.colors.border)
                 if (AppLinks.IOS_WAITLIST_URL.isNotEmpty()) LinkRow("아이폰 버전 소식 받기") {
                     Telemetry.log(AppEvent.IosInterestOpen)
                     openSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.IOS_WAITLIST_URL)))
@@ -142,10 +142,10 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
             }
             Spacer(Modifier.height(16.dp))
             Text("지하철 노선·역 데이터 ${network?.attribution ?: "© OpenStreetMap contributors (ODbL 1.0)"} · 기준일 ${network?.version ?: "-"}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
             Text("버스정류장 데이터 국토교통부 전국 버스정류장 위치정보(공공데이터포털)${stops?.version?.let { " · 기준일 $it" }.orEmpty()}\n지도 © OpenFreeMap © OpenMapTiles © OpenStreetMap contributors · MapLibre",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
-            Text("곧내림 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
+            Text("곧내림 ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -153,7 +153,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
         onDismissRequest = { confirmClear = false },
         title = { Text("길과 기록을 지울까요?") },
         text = { Text("이전 버전에서 저장한 길과 알림 정확도 기록이 지워져요. 매일 알림은 그대로 남아요. 되돌릴 수 없어요.") },
-        confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearRecents() }) { Text("지우기") } },
+        confirmButton = { TextButton(onClick = { confirmClear = false; vm.clearRecents() }) { Text("지우기", color = MaterialTheme.colors.error) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("취소") } },
     )
 }
@@ -168,9 +168,9 @@ private fun CheckRow(title: String, ok: Boolean, sub: String, onFix: () -> Unit)
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onFix).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
         }
-        if (!ok) Text("켜기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        if (!ok) Text("켜기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.actionText)
     }
 }
 
@@ -179,10 +179,10 @@ private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (B
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = null)
+        AppSwitch(checked, null)
     }
 }
 

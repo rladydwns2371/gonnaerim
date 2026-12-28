@@ -60,7 +60,7 @@ import com.gonnaerim.app.ui.PrimaryButton
 import com.gonnaerim.app.ui.STOP_ZOOM
 import com.gonnaerim.app.ui.StopMap
 import com.gonnaerim.app.ui.Tip
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 /** 지도에서 고른 곳. */
 data class MapPick(val name: String, val detail: String, val point: GeoPoint, val isStop: Boolean) {
@@ -116,7 +116,7 @@ fun MapPickScreen(vm: AppViewModel, action: String, found: MapPick?, onBack: () 
         target = MapTarget(p, STOP_ZOOM)
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colors.background).statusBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = ::leave) { AppIcon(R.drawable.ic_back, "뒤로") }
             Box(Modifier.weight(1f)) { SearchField(search.query, "정류장·역·장소 찾기", remember { FocusRequester() }, vm::setQuery, onClear = vm::clearSearch) }
@@ -134,19 +134,19 @@ fun MapPickScreen(vm: AppViewModel, action: String, found: MapPick?, onBack: () 
                 onLoaded = { failed = !it },
                 modifier = Modifier.fillMaxSize().semantics { contentDescription = "정류장 지도. 이름으로 찾으려면 위 검색창을 쓰세요" },
             )
-            Text("© OpenFreeMap © OpenMapTiles © OpenStreetMap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.BottomStart).background(MaterialTheme.colorScheme.background.copy(alpha = 0.8f))
+            Text("© OpenFreeMap © OpenMapTiles © OpenStreetMap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colors.muted,
+                modifier = Modifier.align(Alignment.BottomStart).background(MaterialTheme.colors.background.copy(alpha = 0.8f))
                     .clickable(onClickLabel = "지도 출처 보기") { openSafely(context, Intent(Intent.ACTION_VIEW, "https://www.openstreetmap.org/copyright".toUri())) }
                     .padding(horizontal = 8.dp, vertical = 4.dp))
             if (here != null) Box(
-                Modifier.align(Alignment.BottomEnd).padding(16.dp).size(52.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface)
+                Modifier.align(Alignment.BottomEnd).padding(16.dp).size(52.dp).clip(CircleShape).background(MaterialTheme.colors.background)
                     .clickable(role = Role.Button) { touched = true; vm.locateMe(); here?.let { target = MapTarget(it) } },
                 contentAlignment = Alignment.Center,
             ) { AppIcon(R.drawable.ic_my_location, "내 위치로") }
             if (failed) Tip("지도를 못 불러왔어요. 인터넷이 연결되면 나와요.\n정류장은 위에서 이름으로 찾을 수 있어요.",
-                Modifier.align(Alignment.TopCenter).background(MaterialTheme.colorScheme.background).padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.extra.estimate)
+                Modifier.align(Alignment.TopCenter).background(MaterialTheme.colors.background).padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colors.estimated)
             if (search.query.isNotBlank()) LazyColumn(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
+                Modifier.fillMaxSize().background(MaterialTheme.colors.background), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             ) {
                 searchResults(search, network, here, places = true, onStop = { go(it.stops.first().point, it.stops.first().name) },
                     onStation = { go(it.point, "${it.name}역".replace("역역", "역")) }, onPlace = { go(it.point, it.name) })

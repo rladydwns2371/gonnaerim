@@ -1,5 +1,9 @@
 package com.gonnaerim.app.ui
 
+import com.gonnaerim.app.notify.TripFormat
+import androidx.core.view.WindowCompat
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -41,6 +45,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gonnaerim.app.ui.theme.colors
 import com.gonnaerim.app.MapLinkActivity
 import com.gonnaerim.app.alarm.DailyAlarms
 import com.gonnaerim.app.alarm.canStartByItself
@@ -149,13 +154,25 @@ fun AppRoot(vm: AppViewModel) {
     LaunchedEffect(allowed) { vm.syncAlarms() }
 
     val s = settings
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colors.background)) {
         if (s != null) { // DataStore 로딩(수 ms)
             val target = when {
                 showSettings -> "settings"
                 trip != null -> "trip"
                 edit != null -> "edit"
                 else -> "home"
+            }
+            // 안내판이 화면 위 끝까지 차므로, 시계·배터리 아이콘을 안내판 색에 맞춘다
+            val near = trip?.let { !it.progress.arrived && TripFormat.hero(it.plan, it.progress).near } == true
+            val darkIcons = when {
+                ringing != null -> false
+                target == "trip" -> near
+                target == "home" -> false
+                else -> !isSystemInDarkTheme()
+            }
+            DisposableEffect(activity, darkIcons, ringing == null) {
+                activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView).isAppearanceLightStatusBars = darkIcons }
+                onDispose {}
             }
             AnimatedContent(target, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { t ->
                 when (t) {

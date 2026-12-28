@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,7 +27,7 @@ import com.gonnaerim.app.domain.GeoPoint
 import com.gonnaerim.app.domain.StopKind
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.distanceMeters
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -48,16 +47,16 @@ fun MiniMap(
     modifier: Modifier = Modifier,
     description: String,
 ) {
-    val brand = MaterialTheme.colorScheme.primary
-    val muted = MaterialTheme.extra.muted
-    val card = MaterialTheme.colorScheme.surfaceVariant
-    val ink = MaterialTheme.colorScheme.onSurface
+    val brand = MaterialTheme.colors.actionText
+    val muted = MaterialTheme.colors.muted
+    val card = MaterialTheme.colors.surface
+    val ink = MaterialTheme.colors.text
     val measurer = rememberTextMeasurer()
     val labelStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ink)
     // 현재 위치가 경로에서 아주 멀면(잘못된 신호 등) 약도 범위에 넣지 않는다
     val includeCurrent = remember(plan, current) { plan.stops.minOf { distanceMeters(it.point, current) } < 5_000 }
 
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(card).semantics { contentDescription = description }) {
+    Box(modifier.clip(MaterialTheme.shapes.large).background(card).semantics { contentDescription = description }) {
         Canvas(Modifier.fillMaxSize()) {
             val pts = plan.stops.map { it.point } + if (includeCurrent) listOf(current) else emptyList()
             val proj = Projection.fit(pts, size.width, size.height, 28.dp.toPx())

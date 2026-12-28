@@ -3,6 +3,16 @@ package com.gonnaerim.app.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
+import com.gonnaerim.app.ui.theme.UnitSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +27,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -50,7 +61,7 @@ import com.gonnaerim.app.domain.Confidence
 import com.gonnaerim.app.domain.LineLabel
 import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.ui.theme.Brand
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 fun lineColor(hex: String?): Color = runCatching { Color(hex!!.toColorInt()) }.getOrDefault(Color(0xFF888888))
 
@@ -58,7 +69,7 @@ fun lineColor(hex: String?): Color = runCatching { Color(hex!!.toColorInt()) }.g
 fun onLine(color: Color): Color = if (color.luminance() > 0.38f) Brand.Ink else Color.White
 
 @Composable
-fun AppIcon(@DrawableRes id: Int, desc: String?, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colorScheme.onSurface, size: Dp = 24.dp) {
+fun AppIcon(@DrawableRes id: Int, desc: String?, modifier: Modifier = Modifier, tint: Color = MaterialTheme.colors.text, size: Dp = 24.dp) {
     Icon(painterResource(id), desc, modifier.size(size), tint = tint)
 }
 
@@ -69,14 +80,14 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
         onClick = onClick, enabled = enabled,
         modifier = modifier.fillMaxWidth().heightIn(min = 60.dp),
         shape = MaterialTheme.shapes.large,
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        colors = MaterialTheme.colors.let { ButtonDefaults.buttonColors(it.primaryAction, it.onPrimaryAction, it.disabled, it.onDisabled) },
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-    ) { Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+    ) { Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.extra.muted, modifier = modifier.padding(top = 28.dp, bottom = 4.dp).semantics { heading() })
+    Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colors.muted, modifier = modifier.padding(top = 28.dp, bottom = 4.dp).semantics { heading() })
 }
 
 /** 역 안내판의 노선 표식. 숫자 노선은 동그라미, 나머지는 글자. */
@@ -116,40 +127,76 @@ val TRACK_TEXT = 40.dp
 private fun DrawScope.trackLine(l: TrackLine, a: Offset, b: Offset, phase: Float = 0f) =
     drawLine(l.color, a, b, 6.dp.toPx(), StrokeCap.Butt, if (l.dashed) PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), phase) else null)
 
+@Composable
+fun AppSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) = MaterialTheme.colors.let {
+    Switch(checked, onChange, modifier, colors = SwitchDefaults.colors(checkedThumbColor = it.onSelection, checkedTrackColor = it.selection))
+}
+
 /** 세그먼트 선택(1역 전/2역 전…). 큰 터치 영역. */
 @Composable
 fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceVariant).padding(3.dp),
+        modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colors.surface).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         options.forEach { o ->
             val on = o == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
-                    .background(if (on) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(MaterialTheme.shapes.small)
+                    .background(if (on) MaterialTheme.colors.selection else Color.Transparent)
                     .clickable(role = Role.RadioButton) { onSelect(o) }
                     .semantics { stateDescription = if (on) "선택됨" else "선택 안 됨" },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(label(o), style = MaterialTheme.typography.labelLarge,
-                    color = if (on) MaterialTheme.colorScheme.surface else MaterialTheme.extra.muted)
+                    color = if (on) MaterialTheme.colors.onSelection else MaterialTheme.colors.muted)
             }
         }
     }
 }
 
-/** 위치를 믿어도 되는지. 색과 글자로 함께 알린다. */
+/** 안내판 위의 글자색. 바탕이 네이비인지 노랑인지에 따라 함께 바뀐다. */
+data class BoardColors(val background: Color, val text: Color, val quiet: Color, val success: Color, val estimated: Color)
+
+/** [prepare]면 내릴 준비 단계(노랑), 아니면 평상시(네이비). 빨강은 알람 화면만 쓴다. */
 @Composable
-fun ConfidenceLabel(c: Confidence, awaitingFirstFix: Boolean = false, modifier: Modifier = Modifier) {
+fun boardColors(prepare: Boolean = false): BoardColors = MaterialTheme.colors.let {
+    if (prepare) BoardColors(it.prepare, it.onPrepare, it.onPrepare, it.onPrepare, it.onPrepare)
+    else BoardColors(it.brand, it.onBrand, it.onBrandMuted, it.onBrandSuccess, it.onBrandEstimated)
+}
+
+/** 화면 위 끝까지 채우는 안내판. 지금 상태 한 가지만 말한다. 아래는 노선도나 목록이 온다. */
+@Composable
+fun Board(colors: BoardColors, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().background(colors.background).statusBarsPadding(), content = content)
+
+/** "4역", "약 1.2km"에서 숫자만 크게. 단위와 "약"은 작게 붙여 숫자가 먼저 읽히게 한다. */
+@Composable
+fun BigNumber(text: String, color: Color, modifier: Modifier = Modifier) {
+    val unit = SpanStyle(fontSize = UnitSize, letterSpacing = 0.sp)
+    Text(buildAnnotatedString {
+        var at = 0
+        NUMBER.findAll(text).forEach { m ->
+            withStyle(unit) { append(text.substring(at, m.range.first)) }
+            append(m.value)
+            at = m.range.last + 1
+        }
+        withStyle(unit) { append(text.substring(at)) }
+    }, modifier, color = color, style = MaterialTheme.typography.displayMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+private val NUMBER = Regex("[0-9][0-9.]*")
+
+/** 위치를 믿어도 되는지. 색·글자에 더해 점의 모양으로도 알린다: 채운 점 = 확인됨, 빈 점 = 추정(탈것 표식과 같은 규칙). */
+@Composable
+fun ConfidenceLabel(c: Confidence, awaitingFirstFix: Boolean, board: BoardColors, modifier: Modifier = Modifier) {
     val shown = if (awaitingFirstFix) Confidence.WAITING else c
     val color = when (shown) {
-        Confidence.GPS -> MaterialTheme.extra.ok
-        Confidence.ESTIMATED -> MaterialTheme.extra.estimate
-        Confidence.WAITING -> MaterialTheme.extra.muted
+        Confidence.GPS -> board.success
+        Confidence.ESTIMATED -> board.estimated
+        Confidence.WAITING -> board.quiet
     }
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Box(Modifier.size(9.dp).clip(CircleShape).then(if (shown == Confidence.GPS) Modifier.background(color) else Modifier.border(2.dp, color, CircleShape)))
         Spacer(Modifier.width(6.dp))
         Text(TripFormat.confidenceLabel(shown), style = MaterialTheme.typography.labelMedium, color = color)
     }
@@ -158,8 +205,8 @@ fun ConfidenceLabel(c: Confidence, awaitingFirstFix: Boolean = false, modifier: 
 /** 전체 길에서 어디쯤인지. 남은 길도 노선색(옅게)으로 보여 어디서 갈아타는지 드러난다. segments = (비율 길이, 색). */
 @Composable
 fun RouteProgressBar(fraction: Float, segments: List<Pair<Float, Color>>, modifier: Modifier = Modifier) {
-    val bg = MaterialTheme.colorScheme.background
-    Canvas(modifier.fillMaxWidth().height(6.dp).semantics { contentDescription = "전체 길의 ${(fraction * 100).toInt()}퍼센트" }) {
+    val bg = MaterialTheme.colors.background
+    Canvas(modifier.fillMaxWidth().height(10.dp).semantics { contentDescription = "전체 길의 ${(fraction * 100).toInt()}퍼센트" }) {
         val gap = 3.dp.toPx()
         val here = size.width * fraction.coerceIn(0f, 1f)
         var x = 0f
@@ -176,5 +223,5 @@ fun RouteProgressBar(fraction: Float, segments: List<Pair<Float, Color>>, modifi
 
 /** 상자 없는 보조 설명 한두 줄. */
 @Composable
-fun Tip(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
+fun Tip(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colors.muted) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = color, modifier = modifier.fillMaxWidth())

@@ -41,7 +41,7 @@ import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.VehicleTrack
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 /**
  * 지금 타고 있는 것과 어디쯤인지를 한눈에: 노선색 길 위를 열차·버스가 움직인다.
@@ -51,11 +51,12 @@ import com.gonnaerim.app.ui.theme.extra
 fun VehicleTrack(plan: TripPlan, p: TripProgress, moving: Boolean, lineColorOf: (String?) -> Color, modifier: Modifier = Modifier) {
     val total = plan.totalMeters.coerceAtLeast(1.0)
     val free = plan.segmentIsFree(p.segment)
-    val brand = MaterialTheme.colorScheme.primary
-    fun segColor(i: Int) = if (plan.segmentIsFree(i)) brand else lineColorOf(plan.stops[i + 1].lineId)
+    val freeColor = MaterialTheme.colors.actionText
+    val ink = MaterialTheme.colors.text
+    fun segColor(i: Int) = if (plan.segmentIsFree(i)) freeColor else lineColorOf(plan.stops[i + 1].lineId)
     val color = segColor(p.segment)
-    val track = MaterialTheme.colorScheme.outline
-    val card = MaterialTheme.colorScheme.surfaceContainer
+    val track = MaterialTheme.colors.border
+    val card = MaterialTheme.colors.background
     val fraction by animateFloatAsState(p.fraction.toFloat().coerceIn(0f, 1f), tween(900), label = "progress")
     val estimated = p.confidence == Confidence.ESTIMATED
     val vehicle = if (free) "버스" else "지하철"
@@ -84,7 +85,7 @@ fun VehicleTrack(plan: TripPlan, p: TripProgress, moving: Boolean, lineColorOf: 
                 val key = s.kind == StopKind.TRANSFER || s.kind == StopKind.DESTINATION
                 if (!key && plan.stops.size > 24) return@forEach
                 val c = Offset(x(s.cumMeters), y)
-                if (key) drawCircle(brand, 7.dp.toPx(), c)
+                if (key) drawCircle(ink, 7.dp.toPx(), c)
                 drawCircle(card, (if (key) 4 else 2).dp.toPx(), c)
             }
         }
@@ -102,7 +103,7 @@ fun VehicleBadge(free: Boolean, color: Color, estimated: Boolean, moving: Boolea
     val shape = RoundedCornerShape(size * 0.28f)
     Box(
         modifier.size(size).graphicsLayer { rotationZ = sway * 1.6f; translationY = -kotlin.math.abs(sway) * 1.5.dp.toPx() }
-            .clip(shape).background(if (estimated) MaterialTheme.colorScheme.background else color).border(2.5.dp, color, shape),
+            .clip(shape).background(if (estimated) MaterialTheme.colors.background else color).border(2.5.dp, color, shape),
         contentAlignment = Alignment.Center,
     ) { AppIcon(if (free) R.drawable.ic_bus else R.drawable.ic_subway, null, tint = if (estimated) color else onLine(color), size = size * 0.62f) }
 }

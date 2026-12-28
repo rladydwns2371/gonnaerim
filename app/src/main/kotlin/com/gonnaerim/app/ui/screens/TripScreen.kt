@@ -3,7 +3,6 @@ package com.gonnaerim.app.ui.screens
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -57,7 +55,10 @@ import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.TripProgress
 import com.gonnaerim.app.notify.TripFormat
 import com.gonnaerim.app.service.TripStatus
+import com.gonnaerim.app.ui.BigNumber
+import com.gonnaerim.app.ui.Board
 import com.gonnaerim.app.ui.ConfidenceLabel
+import com.gonnaerim.app.ui.boardColors
 import com.gonnaerim.app.ui.MiniMap
 import com.gonnaerim.app.ui.PrimaryButton
 import com.gonnaerim.app.ui.RouteProgressBar
@@ -67,7 +68,7 @@ import com.gonnaerim.app.ui.Tip
 import com.gonnaerim.app.ui.TrackLine
 import com.gonnaerim.app.ui.VehicleBadge
 import com.gonnaerim.app.ui.VehicleTrack
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 import com.gonnaerim.app.ui.track
 import kotlin.math.roundToInt
 
@@ -93,13 +94,13 @@ fun TripScreen(
             if (p.beforeDeparture) {
                 Spacer(Modifier.height(16.dp))
                 Box(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.large).border(1.5.dp, MaterialTheme.colorScheme.onSurface, MaterialTheme.shapes.large)
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(MaterialTheme.shapes.large).border(1.5.dp, MaterialTheme.colors.actionText, MaterialTheme.shapes.large)
                         .clickable(role = Role.Button, onClick = onDeparted),
                     contentAlignment = Alignment.Center,
-                ) { Text("방금 탔어요", style = MaterialTheme.typography.labelLarge) }
-                Text("지하에서 탔다면 눌러 주세요. 더 정확해져요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(top = 8.dp))
+                ) { Text("방금 탔어요", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.actionText) }
+                Text("지하에서 탔다면 눌러 주세요. 더 정확해져요.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, modifier = Modifier.padding(top = 8.dp))
             }
-            notice?.let { Spacer(Modifier.height(12.dp)); Tip(it, color = MaterialTheme.extra.estimate) }
+            notice?.let { Spacer(Modifier.height(12.dp)); Tip(it, color = MaterialTheme.colors.estimated) }
         }
 
         if (hasStops) {
@@ -119,11 +120,11 @@ fun TripScreen(
         }
 
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
-            Text("앱을 닫아도 계속 알려드려요", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("앱을 닫아도 계속 알려드려요", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colors.muted)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val flush = PaddingValues(vertical = 12.dp)
-                TextButton(onClick = onOpenMap, modifier = Modifier.heightIn(min = 48.dp), contentPadding = flush) { Text("지도 앱에서 보기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface) }
-                TextButton(onClick = { confirmStop = true }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = flush) { Text("이동 종료", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.extra.muted) }
+                TextButton(onClick = onOpenMap, modifier = Modifier.heightIn(min = 48.dp), contentPadding = flush) { Text("지도 앱에서 보기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.text) }
+                TextButton(onClick = { confirmStop = true }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = flush) { Text("이동 종료", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.muted) }
             }
         }
     }
@@ -151,38 +152,38 @@ private fun HeroBlock(status: TripStatus, lineColorOf: (String?) -> Color) {
     val plan = status.plan
     val p = status.progress
     val hero = TripFormat.hero(plan, p)
-    val brand = MaterialTheme.colorScheme.primary
-    val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (hero.near) scheme.primaryContainer else scheme.background, tween(500), label = "near")
-    val ink = if (hero.near) scheme.onPrimaryContainer else scheme.onSurface
-    val quiet = if (hero.near) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val free = MaterialTheme.colors.actionText
+    val board = boardColors(prepare = hero.near)
+    val bg by animateColorAsState(board.background, tween(500), label = "near")
     val fraction by animateFloatAsState(p.fraction.toFloat().coerceIn(0f, 1f), tween(900), label = "progress")
 
-    Column(Modifier.fillMaxWidth().background(bg).statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
+    Board(board.copy(background = bg)) { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 16.dp)) {
         Column(Modifier.semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Polite }) {
-            Text(hero.lead, style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // 이름이 길면 줄여서라도 한눈에 들어오게
-            val big = MaterialTheme.typography.displayLarge.let { if (hero.big.length > 5) it.copy(fontSize = it.fontSize * 0.66f, lineHeight = it.lineHeight * 0.7f) else it }
-            Text(hero.big, style = big, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            hero.sub?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = if (hero.near) ink else quiet, fontWeight = if (hero.near) FontWeight.Bold else FontWeight.Medium) }
+            Text(hero.lead, style = MaterialTheme.typography.headlineSmall, color = board.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (hero.near) {
+                // 이름이 길면 줄여서라도 한눈에 들어오게
+                val big = MaterialTheme.typography.displayLarge.let { if (hero.big.length > 5) it.copy(fontSize = it.fontSize * 0.7f, lineHeight = it.lineHeight * 0.74f) else it }
+                Text(hero.big, style = big, color = board.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else BigNumber(hero.big, board.text)
+            hero.sub?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = board.quiet, fontWeight = if (hero.near) FontWeight.Bold else FontWeight.Medium) }
         }
         Spacer(Modifier.height(16.dp))
-        if (plan.mode != TripMode.POINT) {
-            val total = plan.totalMeters.coerceAtLeast(1.0)
-            var from = 0.0
-            RouteProgressBar(fraction, plan.legEnds.map { i ->
-                val len = ((plan.stops[i].cumMeters - from) / total).toFloat()
-                from = plan.stops[i].cumMeters
-                len to if (plan.segmentIsFree(i - 1)) brand else lineColorOf(plan.stops[i].lineId)
-            })
-            Spacer(Modifier.height(10.dp))
-        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val eta = TripFormat.eta(plan, p, status.updatedAtMs)
-            eta?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = quiet, modifier = Modifier.weight(1f)) }
+            eta?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = board.quiet, modifier = Modifier.weight(1f)) }
             if (hero.near && p.confidence == Confidence.GPS) return@Row // 다 왔을 때는 할 일만
-            ConfidenceLabel(p.confidence, p.awaitingFirstFix, Modifier.padding(start = if (eta != null) 8.dp else 0.dp))
+            ConfidenceLabel(p.confidence, p.awaitingFirstFix, board, Modifier.padding(start = if (eta != null) 8.dp else 0.dp))
         }
+    } }
+    // 역 안내판 아래의 노선 띠. 네이비 위에서는 남색 노선이 묻히므로 안내판 밖, 화면 바탕 위에 그린다
+    if (plan.mode != TripMode.POINT) {
+        val total = plan.totalMeters.coerceAtLeast(1.0)
+        var from = 0.0
+        RouteProgressBar(fraction, plan.legEnds.map { i ->
+            val len = ((plan.stops[i].cumMeters - from) / total).toFloat()
+            from = plan.stops[i].cumMeters
+            len to if (plan.segmentIsFree(i - 1)) free else lineColorOf(plan.stops[i].lineId)
+        })
     }
 }
 
@@ -193,12 +194,12 @@ private fun StopList(status: TripStatus, lineColorOf: (String?) -> Color, modifi
     val p = status.progress
     val listState = rememberLazyListState()
     LaunchedEffect(p.passedIndex) { listState.animateScrollToItem((p.passedIndex - 1).coerceAtLeast(0)) }
-    val scheme = MaterialTheme.colorScheme
-    val passedColor = scheme.outlineVariant
+    val colors = MaterialTheme.colors
+    val passedColor = colors.border
     fun line(seg: Int, passed: Boolean): TrackLine? {
         if (seg !in 0 until plan.stops.lastIndex) return null
         val free = plan.segmentIsFree(seg)
-        return TrackLine(if (passed) passedColor else if (free) scheme.primary else lineColorOf(plan.stops[seg + 1].lineId), dashed = free)
+        return TrackLine(if (passed) passedColor else if (free) colors.actionText else lineColorOf(plan.stops[seg + 1].lineId), dashed = free)
     }
     val here = p.passedIndex
     val between = plan.stops.getOrNull(here + 1)?.let { next ->
@@ -218,7 +219,7 @@ private fun StopList(status: TripStatus, lineColorOf: (String?) -> Color, modifi
                         .clickable(role = Role.Button, onClickLabel = "지금 여기로 바로잡기") { onPick(i) }
                         .semantics { stateDescription = if (i == here) "지금 위치" else if (passed) "지나온 곳" else "" }
                         .padding(horizontal = 20.dp)
-                        .track(line(i - 1, passed || i == here), line(i, i < here || (i == here && between >= 0.5f)), if (passed) passedColor else line(i - 1, false)?.color ?: line(i, false)!!.color, major, scheme.background)
+                        .track(line(i - 1, passed || i == here), line(i, i < here || (i == here && between >= 0.5f)), if (passed) passedColor else line(i - 1, false)?.color ?: line(i, false)!!.color, major, colors.background)
                         .padding(start = TRACK_TEXT),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -226,10 +227,10 @@ private fun StopList(status: TripStatus, lineColorOf: (String?) -> Color, modifi
                         s.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = if (major) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
                         fontWeight = if (major) FontWeight.Bold else FontWeight.Normal,
-                        color = if (passed) MaterialTheme.extra.muted else scheme.onSurface,
+                        color = if (passed) MaterialTheme.colors.muted else colors.text,
                     )
                     roleOf(plan, p, i)?.let {
-                        Text(it, style = MaterialTheme.typography.labelLarge, color = if (i == p.legTargetIndex) scheme.primary else MaterialTheme.extra.muted)
+                        Text(it, style = MaterialTheme.typography.labelLarge, color = if (i == p.legTargetIndex) MaterialTheme.colors.text else MaterialTheme.colors.muted)
                     }
                 }
                 if (i == here) VehicleBadge(
@@ -239,7 +240,7 @@ private fun StopList(status: TripStatus, lineColorOf: (String?) -> Color, modifi
             }
         }
         item {
-            Text("위치가 다르면 지금 있는 역을 눌러 주세요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.extra.muted, modifier = Modifier.padding(start = 20.dp + TRACK_TEXT, top = 12.dp))
+            Text("위치가 다르면 지금 있는 역을 눌러 주세요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.muted, modifier = Modifier.padding(start = 20.dp + TRACK_TEXT, end = 20.dp, top = 12.dp))
         }
     }
 }
@@ -254,11 +255,13 @@ private fun roleOf(plan: TripPlan, p: TripProgress, i: Int): String? = when {
 
 @Composable
 private fun Arrived(name: String, onDone: () -> Unit) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp)) {
-        Column(Modifier.weight(1f).padding(top = 20.dp).semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Assertive }) {
-            Text(name, style = MaterialTheme.typography.displayLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize * 0.75f, lineHeight = MaterialTheme.typography.displayLarge.lineHeight * 0.8f))
-            Text("도착했어요", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        PrimaryButton("이동 마치기", onClick = onDone, modifier = Modifier.padding(bottom = 20.dp))
+    val board = boardColors()
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Board(board) { Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 24.dp).semantics(mergeDescendants = true) { heading(); liveRegion = LiveRegionMode.Assertive }) {
+            Text(name, style = MaterialTheme.typography.displayLarge.copy(fontSize = MaterialTheme.typography.displayLarge.fontSize * 0.75f, lineHeight = MaterialTheme.typography.displayLarge.lineHeight * 0.8f), color = board.text)
+            Text("도착했어요", style = MaterialTheme.typography.headlineSmall, color = board.quiet)
+        } }
+        Spacer(Modifier.weight(1f))
+        PrimaryButton("이동 마치기", onClick = onDone, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
     }
 }

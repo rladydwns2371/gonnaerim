@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="68.4dp" android:height="24dp" android:viewportWidth="68.4" android:viewportHeight="24">
+    <!-- scripts/brand_assets.py가 만든다. 직접 고치지 않는다 -->
+    <group android:translateX="-1.8">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M5,1.6H19V4.2H5z M16.4,1.6H19V8.8H16.4z M1.8,11.2H22.2V13.8H1.8z M5,15.6H19V18H5z M5,15.6H7.6V22.4H5z M5,20H19V22.4H5z M25.4,3.4H28V18H25.4z M25.4,15.4H34.8V18H25.4z M36.4,2.4H39V21.6H36.4z M36.4,10.6H45V13.2H36.4z M42.4,1.6H45V22.4H42.4z M49.2,1.6H61.4V4H49.2z M58.8,1.6H61.4V8.4H58.8z M49.2,6H61.4V8.4H49.2z M49.2,6H51.8V12.8H49.2z M49.2,10.4H62.2V12.8H49.2z M65.8,1.6H68.4V13.6H65.8z M51.8,15.4H68.4V17.8H51.8z M51.8,15.4H54.4V22.4H51.8z M65.8,15.4H68.4V22.4H65.8z M51.8,20H68.4V22.4H51.8z"/>
+        <path android:fillColor="#FFFFC52E" android:pathData="M9.7,7.7a2.3,2.3 0,1 0,4.6 0a2.3,2.3 0,1 0,-4.6 0z"/>
+    </group>
+</vector>

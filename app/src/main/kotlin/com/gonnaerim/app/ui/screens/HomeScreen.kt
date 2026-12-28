@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import com.gonnaerim.app.ui.AppSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,13 +36,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.em
+import com.gonnaerim.app.ui.Board
+import com.gonnaerim.app.ui.boardColors
 import com.gonnaerim.app.R
 import com.gonnaerim.app.alarm.DailyAlarms
 import com.gonnaerim.app.domain.DailyAlarm
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.AppViewModel
 import com.gonnaerim.app.ui.PrimaryButton
-import com.gonnaerim.app.ui.theme.extra
+import com.gonnaerim.app.ui.theme.colors
 
 internal val WEEKDAYS = listOf("월", "화", "수", "목", "금", "토", "일")
 
@@ -54,16 +66,17 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
     val left by vm.leftToday.collectAsStateWithLifecycle()
     val watching by vm.watching.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("곧내림", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-            IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, "설정", tint = MaterialTheme.extra.muted) }
-        }
-        val list = alarms
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            if (list == null) return@Column // 저장 데이터 읽는 중(수 ms)
-            val on = list.any { it.enabled }
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp)) {
+    val board = boardColors()
+    val list = alarms
+    val on = list.orEmpty().any { it.enabled }
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        Board(board) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.wordmark), "곧내림", Modifier.height(24.dp))
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onOpenSettings) { AppIcon(R.drawable.ic_settings, "설정", tint = board.quiet) }
+            }
+            if (list != null) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)) {
                 Text(
                     when {
                         list.isEmpty() -> "매일 내리는 곳을\n알려 주세요"
@@ -71,7 +84,7 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
                         left.isEmpty() -> if (list.any(DailyAlarms::isToday)) "오늘은 다 울렸어요" else "오늘은 쉬는 날이에요"
                         else -> "오늘 ${left.size}번 울려요"
                     },
-                    style = MaterialTheme.typography.displaySmall, modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.displaySmall, color = board.text, modifier = Modifier.semantics { heading() },
                 )
                 val sub = when {
                     list.isEmpty() -> "한 번만 정해 두면, 매일 저절로 켜지고 내릴 때 울려요."
@@ -82,12 +95,15 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
                 }
                 if (sub != null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(sub, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(sub, style = MaterialTheme.typography.bodyLarge, color = board.quiet)
                 }
             }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (list == null) return@Column // 저장 데이터 읽는 중(수 ms)
             if (on && !auto) FixAuto(accuracyOff, onFixAuto)
             list.forEachIndexed { i, a ->
-                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.extra.hairline)
+                if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colors.border)
                 AlarmRow(a, onOpen = { vm.edit(a) }, onToggle = { onToggle(a, it) }, onDuplicate = { vm.duplicate(a) })
             }
             Spacer(Modifier.height(16.dp))
@@ -99,35 +115,54 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
 @Composable
 private fun FixAuto(accuracyOff: Boolean, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.primaryContainer)
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colors.surface)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("아직 저절로 켜지지 않아요", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(if (accuracyOff) "휴대폰의 '위치 정확도'를 켜면 매일 알아서 켜져요" else "위치를 '항상 허용'으로 바꾸면 매일 알아서 켜져요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("아직 저절로 켜지지 않아요", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colors.estimated)
+            Text(if (accuracyOff) "휴대폰의 '위치 정확도'를 켜면 매일 알아서 켜져요" else "위치를 '항상 허용'으로 바꾸면 매일 알아서 켜져요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.text)
         }
         Spacer(Modifier.width(12.dp))
-        Text(if (accuracyOff) "켜기" else "바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(if (accuracyOff) "켜기" else "바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.actionText)
     }
 }
 
 @Composable
 private fun AlarmRow(a: DailyAlarm, onOpen: () -> Unit, onToggle: (Boolean) -> Unit, onDuplicate: () -> Unit) {
-    val ink = if (a.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.extra.muted
+    val ink = if (a.enabled) MaterialTheme.colors.text else MaterialTheme.colors.muted
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "고치기", onClick = onOpen).padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(a.name + (a.origin?.let { " · ${it.name}에서 출발" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = if (a.enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.extra.muted)
-            Text(a.stops.joinToString(" → ") { it.place.name }, style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            Text(a.name + (a.origin?.let { " · ${it.name}에서 출발" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = if (a.enabled) MaterialTheme.colors.muted else MaterialTheme.colors.muted)
+            Text(route(a.stops.map { it.place.name }), inlineContent = mapOf(LINK to InlineTextContent(Placeholder(1.1.em, 0.5.em, PlaceholderVerticalAlign.TextCenter)) { RouteLink(ink) }), style = MaterialTheme.typography.headlineSmall, color = ink, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(vertical = 4.dp))
             DaysLine(a.days, a.enabled)
             Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clickable(role = Role.Button, onClick = onDuplicate).semantics { contentDescription = "${a.name} 알림 복제" }, contentAlignment = Alignment.CenterStart) {
-                Text("복제", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text("복제", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colors.secondaryAction)
             }
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = a.enabled, onCheckedChange = onToggle, modifier = Modifier.semantics { contentDescription = "${a.name} 알림" })
+        AppSwitch(a.enabled, onToggle, modifier = Modifier.semantics { contentDescription = "${a.name} 알림" })
     }
+}
+
+private const val LINK = "link"
+
+/** 울릴 곳들을 노선 한 토막으로 잇는다. 화면 읽기 기능은 "→"로 읽는다. */
+private fun route(names: List<String>) = buildAnnotatedString {
+    names.forEachIndexed { i, n ->
+        if (i > 0) { append(" "); appendInlineContent(LINK, "→"); append(" ") }
+        append(n)
+    }
+}
+
+/** 오른쪽 끝 점 = 다음에 내릴 곳. 마크의 "노선과 점"과 같은 그림. */
+@Composable
+private fun RouteLink(color: Color) = Canvas(Modifier.fillMaxSize()) {
+    val y = size.height / 2
+    val r = size.height * 0.36f
+    drawLine(color, Offset(0f, y), Offset(size.width - r, y), size.height * 0.24f)
+    drawCircle(color, r, Offset(size.width - r, y))
 }
 
 /** 안드로이드 알람처럼 일곱 요일을 늘어놓고 울리는 날만 진하게. */
@@ -136,8 +171,8 @@ private fun DaysLine(days: Set<Int>, enabled: Boolean) {
     Row(Modifier.clearAndSetSemantics { contentDescription = WEEKDAYS.filterIndexed { i, _ -> i + 1 in days }.joinToString(", ") }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         WEEKDAYS.forEachIndexed { i, d ->
             val on = i + 1 in days
-            Text(d, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.Black else FontWeight.Normal,
-                color = if (on && enabled) MaterialTheme.colorScheme.primary else if (on) MaterialTheme.extra.muted else MaterialTheme.colorScheme.outline)
+            Text(d, style = MaterialTheme.typography.labelMedium, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                color = if (on && enabled) MaterialTheme.colors.text else if (on) MaterialTheme.colors.muted else MaterialTheme.colors.fieldBorder)
         }
     }
 }
