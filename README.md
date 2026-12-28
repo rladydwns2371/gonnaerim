@@ -5,18 +5,19 @@
 [![CodeQL](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml/badge.svg)](https://github.com/rladydwns2371/gonnaerim/actions/workflows/codeql.yml)
 
 한 번 정해 두면 매일 출발할 때 저절로 켜져, 지하철·버스에서 **내릴 곳까지 얼마나 남았는지** 알림창·상태 표시줄에 계속 보여 주고, **내리기 직전에 확실하게 깨워 주는** Android 앱입니다.
-서버·계정 없이 동작하고, 위치는 기기 밖으로 나가지 않습니다.
+서버·계정 없이 동작하고, 위치 계산은 모두 기기 안에서 합니다. 지도에서 정류장을 고를 때만 보고 있는 지역이 지도 서버(OpenFreeMap)로 전달됩니다.
 
-| 이동 중 | 알림창 | 환승 경로 | 버스 구간(좌표) | 도착 |
+| 매일 알림 | 알림 정하기 | 이동 중 | 알림창 | 내릴 때(잠금 화면) |
 |---|---|---|---|---|
-| ![](docs/screenshots/10_trip_mid.png) | ![](docs/screenshots/11_notification_shade.png) | ![](docs/screenshots/14_plan_transfer.png) | ![](docs/screenshots/27_trip_mixed_bus.png) | ![](docs/screenshots/13_arrived.png) |
+| ![](docs/screenshots/50_home.png) | ![](docs/screenshots/51_edit.png) | ![](docs/screenshots/52_trip.png) | ![](docs/screenshots/53_shade.png) | ![](docs/screenshots/54_ring.png) |
 
-> 스크린샷은 에뮬레이터 + 가짜 GPS 시뮬레이션입니다. 0.1.0 화면이라 지금과 다릅니다. 1차 실사용 테스트 뒤 고친 내용은 [FIELD_FEEDBACK_1](docs/FIELD_FEEDBACK_1.md)에 있습니다.
+> **지금 상태(0.5.0)**: Play 출시 전이며 실사용 테스트 중입니다. 스크린샷은 에뮬레이터 + 가짜 GPS이고, 저절로 켜기와 잠금 화면 알람은 아직 실제 폰에서 검증하지 못했습니다. 실사용에서 나온 문제와 고친 과정은 [FEEDBACK](docs/FEEDBACK.md)과 [FIELD_FEEDBACK_1](docs/FIELD_FEEDBACK_1.md)에 있습니다.
 
 ## 무엇을 하나요
-- **오프라인 지하철 경로** — 수도권·부산 등 38개 노선·980역(OSM에서 추출해 번들, 110KB). 환승 비용을 넣은 다익스트라 경로, 초성 검색.
-- **진행 알림** — 남은 역·시간·진행률을 Android 16 Live Update(ProgressStyle)로, 이전 버전은 진행 막대로.
 - **매일 알림** — 알람 시계처럼 갈아타는 곳·도착지·요일만 정하면, 출발할 때 저절로 켜지고 하루 한 번 울림(자정에 다시 준비). 곳마다 지하철·버스를 고르고, 더 울리려면 복제. 시각은 정하지 않음.
+- **저절로 켜기** — 지금 있는 곳 둘레 200m에 울타리(geofence)를 치고, 벗어나면 앱을 열지 않아도 이동 추적을 시작. 평소에는 위치를 계속 추적하지 않음.
+- **오프라인 데이터** — 지하철 38개 노선·980역과 전국 버스정류장 약 20.6만 곳을 번들. 초성 검색, 지도에서 고르기. 지하철 역 순서는 안에서 계산하고 길찾기 화면은 없음([D-038](docs/DECISIONS.md)).
+- **진행 알림** — 남은 역·시간·진행률을 Android 16 Live Update(ProgressStyle)로, 이전 버전은 진행 막대로.
 - **하차 알람** — 2역 전 짧은 진동 + 앞 역을 떠난 직후 끌 때까지 울림(무음 모드에서도). 잠금 화면 위에 뜨는 화면을 밀어서 끔.
 - **지하 구간 추정** — GPS가 끊기면 마지막 기준점에서 시간으로 추정하고 "추정"이라고 표시, 불확실한 만큼 일찍 알림. 역을 눌러 바로잡을 수 있음.
 - **지하철 + 버스·도보 이어 가기** — 지하철 구간은 역 기준, 버스·도보 구간은 좌표(직선거리) 기준으로 한 이동에 이어 붙임.
@@ -26,14 +27,16 @@
 | | |
 |---|---|
 | 언어·UI | Kotlin, Jetpack Compose, Material 3 |
-| SDK | min 26 / target 36 |
+| SDK | min 26 / target 36 / compile 37 |
 | 위치 | Fused Location → 없으면 LocationManager, Foreground Service(type=location). 출발은 geofence로 감지 |
-| 저장 | DataStore(설정·즐겨찾기), AtomicFile JSON(진행 중 이동) |
+| 저장 | DataStore(설정·매일 알림), AtomicFile JSON(진행 중 이동) |
+| 지도 | MapLibre + OpenFreeMap(정류장을 고를 때만) |
 | 테스트 | 순수 Kotlin `domain/` 단위 테스트 + 에뮬레이터 GPS 시뮬레이션([TEST_REPORT](docs/TEST_REPORT.md)) |
 
 ```
 app/src/main/kotlin/com/gonnaerim/app/
-├── domain/    순수 Kotlin(Android 의존 없음) — 노선망·경로, 진행 엔진, 알림 정책
+├── domain/    순수 Kotlin(Android 의존 없음) — 노선망, 진행 엔진, 알림 정책, 매일 알림
+├── alarm/     매일 알림: 울타리로 출발 감지, 자정·재부팅 처리
 ├── data/      DataStore, 진행 중 이동 저장
 ├── location/  위치 수신(적응형 간격)
 ├── service/   Foreground Service, 알림 버튼 처리
@@ -56,12 +59,12 @@ app/src/main/kotlin/com/gonnaerim/app/
 AI가 코드를 만드는 만큼 **키가 섞여 들어가는 사고**를 CI에서 막습니다 → [보안](#보안--ci)
 
 ## 빌드
-JDK 17, Android SDK 36이 필요합니다.
+JDK 17, Android SDK 37이 필요합니다.
 ```
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 Windows + 비ASCII 경로에서는 `bash scripts/dev.sh ci`(가상 드라이브로 우회, [F-001](docs/FEEDBACK.md)).
-지하철 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py`.
+지하철 데이터 갱신: `scripts/osm_extract_routes.py` → `scripts/build_subway_data.py`. 버스정류장: `scripts/build_bus_stops.py`.
 
 ## 보안 · CI
 | | |
@@ -76,6 +79,7 @@ Windows + 비ASCII 경로에서는 `bash scripts/dev.sh ci`(가상 드라이브�
 
 ## 데이터 출처
 지하철 노선·역 데이터 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+버스정류장: 국토교통부 전국 버스정류장 위치정보([공공데이터포털](https://www.data.go.kr/data/15067528/fileData.do)). 배경 지도 © [OpenFreeMap](https://openfreemap.org) © OpenMapTiles, 데이터 © OpenStreetMap contributors.
 
 ## 라이선스
 © 2026 yongjun. All rights reserved. 코드는 포트폴리오 열람용으로 공개합니다. 오픈소스 라이선스를 부여하지 않으므로, 허락 없이 복제·수정·재배포(앱 재출시 포함)할 수 없습니다.
