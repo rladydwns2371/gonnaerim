@@ -10,7 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.graphics.toColorInt
 import com.gonnaerim.app.MainActivity
 import com.gonnaerim.app.R
-import com.gonnaerim.app.SilenceActivity
+import com.gonnaerim.app.RingActivity
 import com.gonnaerim.app.domain.AlarmTurn
 import com.gonnaerim.app.domain.AlertEvent
 import com.gonnaerim.app.domain.AlertType
@@ -37,10 +37,10 @@ object TripNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    /** 알람 알림을 누르면 소리부터 끄고(잠금 화면에서도) 앱을 연다. */
-    private fun openAppAndSilence(context: Context): PendingIntent = PendingIntent.getActivity(
+    /** 밀어서 끄는 화면(잠금 화면 위에서도 열린다). */
+    private fun openRing(context: Context): PendingIntent = PendingIntent.getActivity(
         context, 8,
-        Intent(context, SilenceActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -68,7 +68,7 @@ object TripNotifications {
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(if (ringing != null) openAppAndSilence(context) else openApp(context))
+            .setContentIntent(if (ringing != null) openRing(context) else openApp(context))
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply {
                 when {
@@ -156,13 +156,13 @@ object TripNotifications {
         .setContentIntent(openApp(context))
         .build()
 
-    /** 내릴 때 알림: 끄기가 첫 버튼. 알림을 누르거나 밀어도 꺼진다. */
-    fun alert(context: Context, r: Ringing): Notification = base(context, NotificationChannels.ALERT, r.copy(text = "누르면 꺼져요 · ${r.text}"))
+    /** 내릴 때 알림: 화면이 꺼졌거나 잠겨 있으면 끄는 화면이 저절로 뜬다. 쓰는 중이면 위에 뜬 알림의 버튼으로 끈다. */
+    fun alert(context: Context, r: Ringing): Notification = base(context, NotificationChannels.ALERT, r)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
-        .setAutoCancel(true)
         .setTimeoutAfter(10 * 60_000L)
-        .setContentIntent(openAppAndSilence(context))
+        .setContentIntent(openRing(context))
+        .setFullScreenIntent(openRing(context), true)
         .setDeleteIntent(action(context, TripActionReceiver.ACTION_SILENCE, 3))
         .addAction(0, "알람 끄기", action(context, TripActionReceiver.ACTION_SILENCE, 2))
         .apply { if (r.canPostpone) addAction(0, "아직이에요", action(context, TripActionReceiver.ACTION_NOT_YET, 6, r.stopIndex)) }

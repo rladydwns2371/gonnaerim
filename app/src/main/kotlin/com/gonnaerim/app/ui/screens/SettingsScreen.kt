@@ -100,6 +100,10 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
             CheckRow("저절로 켜기", auto, if (auto) "출발하면 켜져요" else "꺼짐 · 위치를 '항상 허용'으로 바꿔 주세요", onFixAuto)
             HorizontalDivider(color = MaterialTheme.extra.hairline)
             CheckRow("알림", checks.notifications, if (checks.notifications) "켜짐" else "꺼짐 · 소리와 진동만 와요", onAskNotifications)
+            checks.fullScreen?.let { full ->
+                HorizontalDivider(color = MaterialTheme.extra.hairline)
+                CheckRow("잠긴 화면에 알람 띄우기", full, if (full) "화면이 꺼져 있어도 끄는 화면이 떠요" else "꺼짐 · 울릴 때 화면이 저절로 뜨지 않아요") { SystemChecks.openFullScreenSettings(context) }
+            }
             if (checks.alarmMuted && a.alarmSound) {
                 HorizontalDivider(color = MaterialTheme.extra.hairline)
                 CheckRow("알람 볼륨", false, "0이에요 · 소리가 나지 않아요") { openSafely(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }
@@ -117,7 +121,7 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
             HorizontalDivider(color = MaterialTheme.extra.hairline)
             LinkRow("예전 길과 정확도 기록 지우기") { confirmClear = true }
             HorizontalDivider(color = MaterialTheme.extra.hairline)
-            SwitchRow("알림 정확도 기록", "알림이 언제·왜 울렸는지 이 휴대폰에만 남겨요(다음 이동부터)", settings.diagnostics) { vm.setDiagnostics(it) }
+            SwitchRow("알림 정확도 기록", "언제 저절로 켜지고 왜 울렸는지 이 휴대폰에만 남겨요", settings.diagnostics) { vm.setDiagnostics(it) }
             if (settings.diagnostics) {
                 HorizontalDivider(color = MaterialTheme.extra.hairline)
                 LinkRow("기록 공유하기") { shareLog(context) }

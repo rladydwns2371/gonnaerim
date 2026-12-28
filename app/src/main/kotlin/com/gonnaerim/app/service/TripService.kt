@@ -146,7 +146,7 @@ class TripService : LifecycleService() {
             return START_NOT_STICKY
         }
         if (saved.plan.alerts.speak) player.prepareTts()
-        player.onStopped = { acknowledge(byUser = false) }
+        player.onStopped = ::mute
         overshoot = OvershootDetector(saved.plan.destination.point)
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gonnaerim:trip")
@@ -358,7 +358,7 @@ class TripService : LifecycleService() {
         val arrivedAt = t.arrivedAtMs
         val reachedAt = t.reachedAtMs
         when {
-            TripStatusHolder.ringing.value != null -> Unit
+            TripStatusHolder.ringing.value?.muted == false -> Unit
             (reachedAt != null && now - reachedAt > AUTO_END_AFTER_REACHED_MS) || (arrivedAt != null && now - arrivedAt > AUTO_END_AFTER_ALERT_MS) -> endTrip(EndReason.AUTO_AFTER_ARRIVAL)
             now - t.engine.startMs > MAX_TRIP_MS -> endTrip(EndReason.TIME_LIMIT)
         }
@@ -382,13 +382,18 @@ class TripService : LifecycleService() {
         TripStatusHolder.publishRinging(r)
         val nm = getSystemService(NotificationManager::class.java)
         nm.cancel(TripNotifications.EARLY_ID)
-        wakeScreen()
         player.ring(r.title, plan.alerts.alarmSound, plan.alerts.speak, maxMs)
         repostJob?.cancel()
         repostJob = lifecycleScope.launch {
             var first = true
             while (isActive) {
                 if (first || !TripStatusHolder.uiVisible) nm.notify(TripNotifications.ALERT_ID, TripNotifications.alert(this@TripService, r))
+                if (first) {
+                    // 끄는 화면이 화면을 켠다. 뜨지 않았으면(권한이 없거나 막힌 기기) 직접 켜서 알림이라도 보이게 한다.
+                    // 먼저 켜 버리면 시스템이 '쓰는 중'으로 보고 끄는 화면을 띄우지 않는다
+                    delay(SCREEN_WAIT_MS)
+                    if (!TripStatusHolder.uiVisible) wakeScreen()
+                }
                 first = false
                 delay(REPOST_MS)
             }
@@ -411,14 +416,22 @@ class TripService : LifecycleService() {
     }
 
     /** 알람을 끈다. 목적지 알람도 이동을 바로 끝내지는 않는다(도착이 확인되면 알아서 끝난다). */
-    private fun acknowledge(byUser: Boolean = true) {
+    private fun acknowledge() {
         val r = TripStatusHolder.ringing.value
         stopRinging()
         if (r == null) return
-        log?.add(if (byUser) "알람 끔" else "알람 멈춤(볼륨 버튼·시간 초과)")
-        if (byUser && r.stopIndex == trip?.plan?.stops?.lastIndex) finalAcked = true
-        // 시간이 다 돼 멈췄다면 알림은 남겨 둔다
-        if (byUser) getSystemService(NotificationManager::class.java).cancel(TripNotifications.ALERT_ID)
+        log?.add("알람 끔")
+        if (r.stopIndex == trip?.plan?.stops?.lastIndex) finalAcked = true
+        getSystemService(NotificationManager::class.java).cancel(TripNotifications.ALERT_ID)
+        if (engine != null) tick(force = true)
+    }
+
+    /** 볼륨 버튼이나 시간 초과로 소리만 멈췄다. 알림과 끄는 화면은 사용자가 밀어서 닫을 때까지 남긴다. */
+    private fun mute() {
+        repostJob?.cancel(); repostJob = null
+        val r = TripStatusHolder.ringing.value ?: return
+        log?.add("알람 소리 멈춤(볼륨 버튼·시간 초과)")
+        TripStatusHolder.publishRinging(r.copy(muted = true))
         if (engine != null) tick(force = true)
     }
 
@@ -444,11 +457,12 @@ class TripService : LifecycleService() {
     }
 
     private fun updateNotification(plan: TripPlan, p: TripProgress, now: Long, force: Boolean) {
-        val key = listOf(TripFormat.headline(plan, p), TripFormat.chip(plan, p), (p.fraction * 100).toInt(), TripFormat.detail(plan, p, now), TripStatusHolder.ringing.value?.title).joinToString("|")
+        val ringing = TripStatusHolder.ringing.value?.takeIf { !it.muted }
+        val key = listOf(TripFormat.headline(plan, p), TripFormat.chip(plan, p), (p.fraction * 100).toInt(), TripFormat.detail(plan, p, now), ringing?.title).joinToString("|")
         if (!force && key == lastNotificationKey) return
         lastNotificationKey = key
         getSystemService(NotificationManager::class.java)
-            .notify(TripNotifications.PROGRESS_ID, TripNotifications.progress(this, plan, p, now, TripStatusHolder.ringing.value))
+            .notify(TripNotifications.PROGRESS_ID, TripNotifications.progress(this, plan, p, now, ringing))
     }
 
     private fun endTrip(reason: EndReason) {
@@ -522,6 +536,8 @@ class TripService : LifecycleService() {
         const val AUTO_END_AFTER_ALERT_MS = 10 * 60_000L
         /** 위로 뜬 알림은 몇 초 뒤 사라진다 → 끄기 전까지 다시 띄운다 */
         const val REPOST_MS = 7_000L
+        /** 끄는 화면이 뜨기를 기다리는 시간 */
+        const val SCREEN_WAIT_MS = 1_500L
         const val MAX_TRIP_MS = 4 * 60 * 60_000L
 
         /** 이동 시작: 화면이 보이는 상태에서 호출해야 한다(위치 FGS 시작 조건). */

@@ -37,6 +37,8 @@ data class Ringing(
     val text: String,
     /** 추정으로 울린 알람이면 "아직이에요"로 미룰 수 있다 */
     val canPostpone: Boolean = false,
+    /** 볼륨 버튼이나 시간 초과로 소리만 멈췄다. 화면은 밀어서 닫을 때까지 남는다 */
+    val muted: Boolean = false,
 )
 
 /** 서비스 → 화면 단방향 상태 공유. 같은 프로세스 안에서만 쓰인다. */
@@ -45,7 +47,7 @@ object TripStatusHolder {
     val status: StateFlow<TripStatus?> = _status.asStateFlow()
 
     private val _ringing = MutableStateFlow<Ringing?>(null)
-    /** 알람이 울리는 동안만 값이 있다. 앱 화면은 이때 전체를 '끄기' 화면으로 덮는다. */
+    /** 알람이 울린 뒤 사용자가 끌 때까지 값이 있다. 앱 화면은 이때 전체를 '끄기' 화면으로 덮는다. */
     val ringing: StateFlow<Ringing?> = _ringing.asStateFlow()
 
     private val _watching = MutableStateFlow(false)
@@ -55,7 +57,10 @@ object TripStatusHolder {
 
     fun publish(s: TripStatus?) { _status.value = s }
     /** 앱 화면이 보이는 중이면 알람 화면이 이미 떠 있으므로 위로 뜨는 알림을 반복하지 않는다. */
-    @Volatile var uiVisible = false
+    val uiVisible: Boolean get() = screens > 0
+    @Volatile private var screens = 0
+    fun screenShown() { screens++ }
+    fun screenHidden() { screens-- }
 
     fun publishRinging(r: Ringing?) { _ringing.value = r }
 

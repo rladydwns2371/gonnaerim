@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
@@ -27,6 +28,8 @@ data class Reliability(
     val approximateOnly: Boolean = false,
     /** 알람 볼륨이 0이면 내릴 때 소리가 나지 않는다 */
     val alarmMuted: Boolean = false,
+    /** 잠긴 화면에 끄는 화면을 띄울 수 있는지. null = 이 Android 버전에서는 늘 된다 */
+    val fullScreen: Boolean? = null,
 )
 
 object SystemChecks {
@@ -40,6 +43,7 @@ object SystemChecks {
             batteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName),
             approximateOnly = context.hasLocationPermission() && !context.hasPreciseLocation(),
             alarmMuted = context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0,
+            fullScreen = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else null,
         )
     }
 
@@ -51,6 +55,12 @@ object SystemChecks {
         val i = if (Build.VERSION.SDK_INT >= 36) Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
         else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         runCatching { context.startActivity(i.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { openNotificationSettings(context) }
+    }
+
+    fun openFullScreenSettings(context: Context) {
+        if (Build.VERSION.SDK_INT < 34) return
+        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { openNotificationSettings(context) }
     }
 
@@ -67,7 +77,7 @@ object SystemChecks {
     @SuppressLint("MissingPermission")
     fun startTestAlert(context: Context, sound: Boolean) {
         stopTestAlert()
-        val r = Ringing(-1, "내릴 때 이렇게 알려드려요", "화면을 누르거나 볼륨 버튼을 누르면 꺼져요.")
+        val r = Ringing(-1, "내릴 때 이렇게 알려드려요", "아래를 옆으로 밀면 꺼져요.")
         TripStatusHolder.publishRinging(r)
         runCatching { NotificationManagerCompat.from(context).notify(TripNotifications.ALERT_ID, TripNotifications.alert(context, r)) }
         testPlayer = AlertPlayer(context.applicationContext).apply {

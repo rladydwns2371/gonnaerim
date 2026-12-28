@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- 내릴 때 알람: 화면이 꺼졌거나 잠겨 있어도 끄는 화면을 띄운다(D-043). 없으면 위로 뜨는 알림으로 알린다 -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 지도에서 내릴 곳을 고를 때 배경 지도를 받는 데만 쓴다. 이동 중에는 인터넷을 쓰지 않는다(D-031) -->
@@ -57,14 +59,13 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- 알람이 울릴 때 잠금 화면 위로 뜨는 "밀어서 끄기" 화면 -->
         <activity
-            android:name=".SilenceActivity"
+            android:name=".RingActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:showWhenLocked="true"
-            android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay" />
+            android:launchMode="singleInstance"
+            android:taskAffinity="" />
 
         <service
             android:name=".service.TripService"

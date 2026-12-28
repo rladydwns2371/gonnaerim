@@ -37,11 +37,11 @@ app/src/main/kotlin/com/gonnaerim/app/
 ```
 
 ## 핵심 흐름
-1. 매일 알림(`domain/DailyAlarm`)을 저장하면 `alarm/DailyAlarms.sync()`가 지금 있는 곳과 알림의 출발지·도착지에 울타리를 친다 → 벗어나면 `AlarmReceiver` → `TripService.leave()` → `AlarmDay.heading()`으로 켤 알림을 고르고 `AlarmPlanner.plan()`(안에서 `JourneyPlanner` 사용) → `TripPlan`. "항상 허용"이 없거나 울타리를 못 치면 아침 알림을 눌러 `TripService.watch()`로 나서기를 기다린다.
+1. 매일 알림(`domain/DailyAlarm`)을 저장하면 `alarm/DailyAlarms.sync()`가 지금 있는 곳과 알림의 출발지·도착지에 울타리를 친다(어디에 칠지는 `FencePlan`, 오늘 것이 끝났으면 내일 것 기준) → 벗어나면 `AlarmReceiver` → `TripService.leave()` → `AlarmDay.heading()`으로 켤 알림을 고르고 `AlarmPlanner.plan()`(안에서 `JourneyPlanner` 사용) → `TripPlan`. "항상 허용"이 없거나 울타리를 못 치면 아침 알림을 눌러 `TripService.watch()`로 나서기를 기다린다.
 2. 출발: `TripService.start()`가 `ActiveTrip`을 파일에 저장 후 FGS 시작(화면이 보일 때만 → while-in-use 권한으로 충분).
 3. 서비스: 위치 수신 시 `ProgressEngine.onFix`, 5초마다 `progressAt(now)` → `AlertPolicy.evaluate` → 알림/알람 → 상태 저장(15초 또는 알림 시) → 진행 알림 갱신(문구가 바뀔 때만).
 4. 위치 간격: 남은 6분 또는 3km 이내 4초, 그 외 10초.
-5. 알람: `AlertPlayer`(소리·진동·볼륨 버튼) + 팝업을 다시 띄움. 끄기는 알림 버튼·본문(`SilenceActivity`)·앱 화면(`RingScreen`)·볼륨 버튼이 모두 같은 동작.
+5. 알람: `AlertPlayer`(소리·진동·볼륨 버튼) + 전체 화면 알림(`RingActivity`, 잠금 화면 위). 끄기는 밀기(`RingScreen`, 앱 화면에서도 같음)와 알림 버튼. 볼륨 버튼·시간 초과는 소리만 멈추고 화면은 남긴다(`Ringing.muted`).
 6. 종료: 사용자 종료, 위치로 도착 확인된 뒤 자동, 4시간 초과 시 자동. 종료 시 위치 해제·상태 파일 삭제.
 
 ## 위치 추정 전략
