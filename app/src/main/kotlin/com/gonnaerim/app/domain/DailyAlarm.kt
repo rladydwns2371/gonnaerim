@@ -62,12 +62,39 @@ object AlarmDay {
         alarms.filter { it.enabled && weekday in it.days }.map { AlarmTurn(it, "${it.id}:$date") }.filter { it.key !in done }
 
     /**
+     * 출발을 지켜볼 알림: 오늘 남은 것, 없으면 내일 것. 자정에는 폰이 잠들어 있어 지금 위치를 못 받을 수 있으므로
+     * 전날부터 준비한다(F-044). [weekday]는 월=1 … 일=7.
+     */
+    fun upcoming(alarms: List<DailyAlarm>, weekday: Int, date: String, done: Set<String>): List<DailyAlarm> =
+        left(alarms, weekday, date, done).map { it.alarm }.ifEmpty { alarms.filter { it.enabled && weekday % 7 + 1 in it.days } }
+
+    /**
      * [from]을 나섰을 때 어느 알림을 켤지. 출발지가 맞는 것, 출발지를 정하지 않은 것, 출발지가 다른 것 순서.
      * 이미 도착지 근처면 그 알림은 아니다.
      */
     fun heading(left: List<AlarmTurn>, from: GeoPoint): AlarmTurn? =
         left.filter { distanceMeters(from, it.dest.point) > MIN_TRIP_M }
             .minByOrNull { t -> t.alarm.origin.let { if (it == null) 1 else if (distanceMeters(from, it.point) <= AT_ORIGIN_M) 0 else 2 } }
+}
+
+/**
+ * 출발을 알아챌 울타리를 어디에 칠지. 지금 있는 곳의 울타리가 핵심이다: 출발지를 정하지 않은 알림은 이것이 없으면 켜지지 않는다.
+ * @param keepHere 이미 쳐 둔 "지금 있는 곳" 울타리를 그대로 둔다(벗어난 적이 없으니 아직 그 안에 있다)
+ * @param here 새로 칠 "지금 있는 곳"
+ * @param retry 지금 있는 곳을 확인하지 못했다: 나중에 다시 해 봐야 한다
+ */
+data class FencePlan(val keepHere: Boolean, val here: GeoPoint?, val places: List<GeoPoint>, val retry: Boolean) {
+    companion object {
+        private const val SAME_M = 50.0
+
+        /** @param fenced "지금 있는 곳" 울타리가 쳐져 있고 아직 벗어나지 않았다 */
+        fun of(now: GeoPoint?, lastKnown: GeoPoint?, fenced: Boolean, places: List<GeoPoint>): FencePlan {
+            val keep = now == null && fenced
+            val here = if (keep) null else now ?: lastKnown
+            val rest = places.fold(emptyList<GeoPoint>()) { acc, p -> if ((acc + listOfNotNull(here)).any { distanceMeters(it, p) < SAME_M }) acc else acc + p }
+            return FencePlan(keep, here, rest, retry = now == null && !keep)
+        }
+    }
 }
 
 /**

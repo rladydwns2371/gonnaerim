@@ -92,11 +92,11 @@ class LocationTracker(private val context: Context, private val onFix: (Location
     companion object {
         /** 이미 알고 있는 최근 위치(기다리지 않는다). 권한이 없거나 오래됐으면 null. */
         @SuppressLint("MissingPermission")
-        suspend fun recentLocation(context: Context, maxAgeMs: Long): LocationFix? {
+        suspend fun recentLocation(context: Context, maxAgeMs: Long, timeoutMs: Long = 300): LocationFix? {
             if (!context.hasLocationPermission()) return null
             if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) return null
             return runCatching {
-                withTimeoutOrNull(300) { LocationServices.getFusedLocationProviderClient(context).lastLocation.await()?.toFix() }
+                withTimeoutOrNull(timeoutMs) { LocationServices.getFusedLocationProviderClient(context).lastLocation.await()?.toFix() }
             }.getOrNull()?.takeIf { System.currentTimeMillis() - it.timeMs < maxAgeMs && it.accuracyM <= 500f }
         }
 

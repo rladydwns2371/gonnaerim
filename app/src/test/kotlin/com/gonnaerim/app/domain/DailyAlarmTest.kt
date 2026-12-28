@@ -26,6 +26,35 @@ class DailyAlarmTest {
         assertEquals(2, left(2, date = "d2", done = done).size)
     }
 
+    @Test fun `오늘 것이 끝났거나 쉬는 날이면 내일 것을 미리 준비한다`() {
+        fun next(weekday: Int, done: Set<String> = emptySet()) = AlarmDay.upcoming(both, weekday, "d1", done).map { it.id }
+        assertEquals(listOf("출근", "퇴근"), next(1))
+        assertEquals(listOf("퇴근"), next(1, setOf("출근:d1")))
+        // 다 울린 저녁: 폰이 잠들기 전에 내일 것을 준비해 둔다
+        assertEquals(listOf("출근", "퇴근"), next(1, setOf("출근:d1", "퇴근:d1")))
+        assertEquals(listOf("출근", "퇴근"), next(7)) // 일요일 → 월요일
+        assertTrue(next(6).isEmpty()) // 토요일 → 일요일도 쉼
+        assertTrue(next(5, setOf("출근:d1", "퇴근:d1")).isEmpty())
+    }
+
+    @Test fun `지금 위치를 모르면 이미 쳐 둔 울타리를 걷지 않는다`() {
+        val old = GeoPoint(37.49, 127.0)
+        // 자정, 폰이 잠들어 위치를 못 받음: 집 둘레에 쳐 둔 것이 그대로 맞다
+        val asleep = FencePlan.of(now = null, lastKnown = old, fenced = true, places = listOf(work.point))
+        assertTrue(asleep.keepHere); assertNull(asleep.here); assertFalse(asleep.retry)
+        // 쳐 둔 것이 없으면 마지막으로 알던 곳에라도 치고, 확인될 때까지 다시 해 본다
+        val guess = FencePlan.of(null, old, fenced = false, places = listOf(work.point))
+        assertEquals(old, guess.here); assertFalse(guess.keepHere); assertTrue(guess.retry)
+        val blind = FencePlan.of(null, null, fenced = false, places = listOf(work.point))
+        assertNull(blind.here); assertTrue(blind.retry); assertEquals(listOf(work.point), blind.places)
+    }
+
+    @Test fun `지금 위치를 알면 거기에 새로 치고 겹치는 곳은 뺀다`() {
+        val p = FencePlan.of(home.point, null, fenced = true, places = listOf(home.point, work.point, work.point))
+        assertEquals(home.point, p.here); assertFalse(p.keepHere); assertFalse(p.retry)
+        assertEquals(listOf(work.point), p.places)
+    }
+
     @Test fun `도착지 근처에서 나서면 그 알림이 아니고 출발지가 맞는 것이 먼저다`() {
         // 출발지를 정하지 않아도 집에서는 출근, 회사에서는 퇴근
         assertEquals("출근", AlarmDay.heading(left(1), home.point)!!.alarm.id)

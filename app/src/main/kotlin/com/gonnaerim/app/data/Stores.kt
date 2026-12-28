@@ -37,6 +37,7 @@ class PrefsStore(private val context: Context) {
         /** 갈 때·올 때가 한 알림에 있던 0.3.x 형식 */
         val legacyAlarms = stringPreferencesKey("alarms")
         val alarmsDone = stringSetPreferencesKey("alarms_done")
+        val fencedHere = booleanPreferencesKey("fenced_here")
         val legacyFavorites = stringPreferencesKey("favorites")
         val legacyRecents = stringPreferencesKey("recents")
     }
@@ -80,6 +81,10 @@ class PrefsStore(private val context: Context) {
     val alarms: Flow<List<DailyAlarm>> = context.dataStore.data.map(::readAlarms)
     /** 그날 이미 울렸거나 "오늘은 끄기"를 누른 것(AlarmTurn.key) */
     val alarmsDone: Flow<Set<String>> = context.dataStore.data.map { it[K.alarmsDone].orEmpty() }
+
+    /** 지금 있는 곳에 울타리를 쳤고 아직 벗어나지 않았다(좌표는 저장하지 않는다) */
+    val fencedHere: Flow<Boolean> = context.dataStore.data.map { it[K.fencedHere] ?: false }
+    suspend fun setFencedHere(on: Boolean) { context.dataStore.edit { it[K.fencedHere] = on } }
 
     suspend fun saveAlarm(a: DailyAlarm) = context.dataStore.edit { p ->
         val list = readAlarms(p)
