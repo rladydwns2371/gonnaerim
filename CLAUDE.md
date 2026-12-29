@@ -9,7 +9,7 @@
 ## 규칙
 - 핵심 로직은 `app/src/main/kotlin/.../domain`(순수 Kotlin, Android 의존 금지) + 단위 테스트. 로직 변경 시 테스트 먼저/함께.
 - "완료" 주장 전 `dev.sh test` 통과 + 실제 빌드 확인. 실행하지 않은 테스트를 성공으로 기록하지 않는다(TEST_REPORT는 실측/시뮬레이션/미검증 구분).
-- 위치: Foreground Service(type=location)와 매일 알림의 울타리에서만. `ACCESS_BACKGROUND_LOCATION`은 매일 알림을 저절로 켜는 데만 쓰고, 없어도 눌러서 켤 수 있어야 한다(D-037). `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 추가 금지(Play 정책, D-004). `USE_FULL_SCREEN_INTENT`는 내릴 때 알람 화면(`RingActivity`)에만 쓰고, 없어도 알림으로 끌 수 있어야 한다(D-043).
+- 위치: Foreground Service(type=location)와 매일 알림의 울타리에서만. `ACCESS_BACKGROUND_LOCATION`은 매일 알림을 저절로 켜는 데만 쓰고, 없어도 눌러서 켤 수 있어야 한다(D-037). `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` 추가 금지(Play 정책, D-004). `USE_FULL_SCREEN_INTENT`는 내릴 때 알람 화면(`RingActivity`)에만 쓰고, 없어도 알림으로 끌 수 있어야 한다(D-043). `SYSTEM_ALERT_WINDOW`도 폰을 쓰는 중에 `RingActivity`를 여는 데만 쓴다(D-048).
 - 위치·검색어를 외부로 전송하는 기능, 계정, 유료 API, 외부 배포·Play 제출·git push는 사용자 승인 필요.
 - 저장소는 public(github.com/rladydwns2371/gonnaerim). 키·토큰·서명 파일·개인정보를 커밋하지 않는다(Secret Scan이 막음, `.github/workflows/README.md`).
 - 추정값은 추정이라고 표시한다(Confidence). 잘못된 정보를 확정적으로 보여주지 않는다.

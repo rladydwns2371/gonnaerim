@@ -96,6 +96,7 @@ fun AppRoot(vm: AppViewModel) {
     var explainAlways by rememberSaveable { mutableStateOf(false) }
     val fenceFailed by DailyAlarms.fenceFailed.collectAsStateWithLifecycle()
     val allowed = remember(permissionTick) { context.canStartByItself() }
+    val overApps = remember(permissionTick) { Settings.canDrawOverlays(context) }
     val auto = allowed && !fenceFailed
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionTick++; vm.refreshHere() }
 
@@ -199,8 +200,9 @@ fun AppRoot(vm: AppViewModel) {
                                 if (id != null) requestStart { val why = vm.startNow(id); why?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }; why == null }
                             })
                     }
-                    else -> HomeScreen(vm, auto, accuracyOff = allowed && fenceFailed, onOpenSettings = { showSettings = true },
+                    else -> HomeScreen(vm, auto, accuracyOff = allowed && fenceFailed, overApps = overApps, onOpenSettings = { showSettings = true },
                         onFixAuto = { if (!context.hasPreciseLocation() || allowed) activate() else explainAlways = true },
+                        onFixOverApps = { SystemChecks.openOverAppsSettings(context) },
                         onToggle = { a, on -> scope.launch { vm.setEnabled(a, on); if (on) activate() } })
                 }
             }

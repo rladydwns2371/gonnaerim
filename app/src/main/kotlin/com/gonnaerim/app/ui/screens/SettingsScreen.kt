@@ -104,6 +104,8 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
                 HorizontalDivider(color = MaterialTheme.colors.border)
                 CheckRow("잠긴 화면에 알람 띄우기", full, if (full) "화면이 꺼져 있어도 끄는 화면이 떠요" else "꺼짐 · 울릴 때 화면이 저절로 뜨지 않아요") { SystemChecks.openFullScreenSettings(context) }
             }
+            HorizontalDivider(color = MaterialTheme.colors.border)
+            CheckRow("다른 앱 위에 알람 띄우기", checks.overApps, if (checks.overApps) "폰을 쓰는 중에도 끄는 화면이 떠요" else "꺼짐 · 폰을 쓰는 중에는 위쪽 알림으로만 와요") { SystemChecks.openOverAppsSettings(context) }
             if (checks.alarmMuted && a.alarmSound) {
                 HorizontalDivider(color = MaterialTheme.colors.border)
                 CheckRow("알람 볼륨", false, "0이에요 · 소리가 나지 않아요") { openSafely(context, Intent(android.provider.Settings.ACTION_SOUND_SETTINGS)) }

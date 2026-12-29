@@ -61,7 +61,7 @@ internal val WEEKDAYS = listOf("월", "화", "수", "목", "금", "토", "일")
 
 /** 홈 = 알람 시계의 알람 목록. 한 번 정해 두면 다시 열 일이 없다. [auto]가 아니면 저절로 켜지지 않는다고 알린다. */
 @Composable
-fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSettings: () -> Unit, onFixAuto: () -> Unit, onToggle: (DailyAlarm, Boolean) -> Unit) {
+fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, overApps: Boolean, onOpenSettings: () -> Unit, onFixAuto: () -> Unit, onFixOverApps: () -> Unit, onToggle: (DailyAlarm, Boolean) -> Unit) {
     val alarms by vm.alarms.collectAsStateWithLifecycle()
     val left by vm.leftToday.collectAsStateWithLifecycle()
     val watching by vm.watching.collectAsStateWithLifecycle()
@@ -101,7 +101,11 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (list == null) return@Column // 저장 데이터 읽는 중(수 ms)
-            if (on && !auto) FixAuto(accuracyOff, onFixAuto)
+            if (on && !auto) FixRow("아직 저절로 켜지지 않아요",
+                if (accuracyOff) "휴대폰의 '위치 정확도'를 켜면 매일 알아서 켜져요" else "위치를 '항상 허용'으로 바꾸면 매일 알아서 켜져요",
+                if (accuracyOff) "켜기" else "바꾸기", onFixAuto)
+            // 한 번에 하나만 부탁한다
+            else if (on && !overApps) FixRow("폰을 쓰는 중엔 알람 화면이 안 떠요", "'다른 앱 위에 표시'를 켜면 쓰던 앱 위로 바로 떠요", "켜기", onFixOverApps)
             list.forEachIndexed { i, a ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colors.border)
                 AlarmRow(a, onOpen = { vm.edit(a) }, onToggle = { onToggle(a, it) }, onDuplicate = { vm.duplicate(a) })
@@ -113,18 +117,18 @@ fun HomeScreen(vm: AppViewModel, auto: Boolean, accuracyOff: Boolean, onOpenSett
 }
 
 @Composable
-private fun FixAuto(accuracyOff: Boolean, onClick: () -> Unit) {
+private fun FixRow(title: String, sub: String, action: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colors.surface)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("아직 저절로 켜지지 않아요", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colors.estimated)
-            Text(if (accuracyOff) "휴대폰의 '위치 정확도'를 켜면 매일 알아서 켜져요" else "위치를 '항상 허용'으로 바꾸면 매일 알아서 켜져요", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.text)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colors.estimated)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colors.text)
         }
         Spacer(Modifier.width(12.dp))
-        Text(if (accuracyOff) "켜기" else "바꾸기", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.actionText)
+        Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colors.actionText)
     }
 }
 

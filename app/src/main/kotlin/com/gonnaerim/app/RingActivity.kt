@@ -1,8 +1,11 @@
 package com.gonnaerim.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,7 +23,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 알람이 울릴 때 시스템이 띄우는 화면(시계 앱의 알람처럼). 잠금을 풀지 않아도 보이고, 밀어서 끄면 하던 화면으로 돌아간다.
- * 폰을 쓰는 중이면 시스템이 띄우지 않고 위쪽에 알림만 보인다. 그 알림을 누르면 이 화면이 열린다.
+ * 폰을 쓰는 중이면 시스템은 위쪽에 알림만 보여준다. "다른 앱 위에 표시"를 허용했으면 [openOverApps]로 직접 띄우고, 아니면 알림을 눌러 연다(D-048).
  */
 class RingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,4 +58,13 @@ class RingActivity : ComponentActivity() {
 
     override fun onStart() { super.onStart(); TripStatusHolder.screenShown() }
     override fun onStop() { TripStatusHolder.screenHidden(); super.onStop() }
+
+    companion object {
+        /** 쓰던 앱 위로 연다. 허용하지 않았거나 앱 화면이 이미 보이면 아무것도 하지 않는다. */
+        fun openOverApps(context: Context) {
+            if (TripStatusHolder.uiVisible || !Settings.canDrawOverlays(context)) return
+            runCatching { context.startActivity(Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { Log.w("RingActivity", "open over apps failed", it) }
+        }
+    }
 }

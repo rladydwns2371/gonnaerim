@@ -41,7 +41,7 @@ app/src/main/kotlin/com/gonnaerim/app/
 2. 출발: `TripService.start()`가 `ActiveTrip`을 파일에 저장 후 FGS 시작(화면이 보일 때만 → while-in-use 권한으로 충분).
 3. 서비스: 위치 수신 시 `ProgressEngine.onFix`, 5초마다 `progressAt(now)` → `AlertPolicy.evaluate` → 알림/알람 → 상태 저장(15초 또는 알림 시) → 진행 알림 갱신(문구가 바뀔 때만).
 4. 위치 간격: 남은 6분 또는 3km 이내 4초, 그 외 10초.
-5. 알람: `AlertPlayer`(소리·진동·볼륨 버튼) + 전체 화면 알림(`RingActivity`, 잠금 화면 위). 끄기는 밀기(`RingScreen`, 앱 화면에서도 같음)와 알림 버튼. 볼륨 버튼·시간 초과는 소리만 멈추고 화면은 남긴다(`Ringing.muted`).
+5. 알람: `AlertPlayer`(소리·진동·볼륨 버튼) + 전체 화면 알림(`RingActivity`, 잠금 화면 위). 폰을 쓰는 중이면 `RingActivity.openOverApps`가 직접 연다("다른 앱 위에 표시"를 켰을 때, D-048). 끄기는 밀기(`RingScreen`, 앱 화면에서도 같음)와 알림 버튼. 볼륨 버튼·시간 초과는 소리만 멈추고 화면은 남긴다(`Ringing.muted`).
 6. 종료: 사용자 종료, 위치로 도착 확인된 뒤 자동, 4시간 초과 시 자동. 종료 시 위치 해제·상태 파일 삭제.
 
 ## 위치 추정 전략

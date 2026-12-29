@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.gonnaerim.app.GonnaerimApp
+import com.gonnaerim.app.RingActivity
 import com.gonnaerim.app.alarm.DailyAlarms
 import com.gonnaerim.app.alarm.canStartByItself
 import com.gonnaerim.app.data.ActiveTrip
@@ -389,10 +390,12 @@ class TripService : LifecycleService() {
             while (isActive) {
                 if (first || !TripStatusHolder.uiVisible) nm.notify(TripNotifications.ALERT_ID, TripNotifications.alert(this@TripService, r))
                 if (first) {
+                    // 폰을 쓰는 중이면 시스템은 알림만 띄운다 → 허용했으면 쓰던 앱 위로 직접 연다(D-048)
+                    if (getSystemService(PowerManager::class.java).isInteractive) RingActivity.openOverApps(this@TripService)
                     // 끄는 화면이 화면을 켠다. 뜨지 않았으면(권한이 없거나 막힌 기기) 직접 켜서 알림이라도 보이게 한다.
                     // 먼저 켜 버리면 시스템이 '쓰는 중'으로 보고 끄는 화면을 띄우지 않는다
                     delay(SCREEN_WAIT_MS)
-                    if (!TripStatusHolder.uiVisible) wakeScreen()
+                    if (!TripStatusHolder.uiVisible) { RingActivity.openOverApps(this@TripService); wakeScreen() }
                 }
                 first = false
                 delay(REPOST_MS)
