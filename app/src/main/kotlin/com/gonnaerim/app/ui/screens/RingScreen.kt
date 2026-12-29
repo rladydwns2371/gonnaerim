@@ -3,7 +3,7 @@ package com.gonnaerim.app.ui.screens
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -29,7 +29,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,6 +64,7 @@ import com.gonnaerim.app.service.Ringing
 import com.gonnaerim.app.ui.AppIcon
 import com.gonnaerim.app.ui.theme.colors
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
@@ -129,7 +132,9 @@ private fun SlideToStop(onStop: () -> Unit) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
     val stop by rememberUpdatedState(onStop)
-    val x = remember { Animatable(0f) }
+    // 손가락을 따라 그 자리에서 바꾼다. 이동을 코루틴에 미루면 손을 뗀 뒤 실행돼 끄기까지 취소한다(F-047)
+    var x by remember { mutableFloatStateOf(0f) }
+    var back by remember { mutableStateOf<Job?>(null) }
     var width by remember { mutableIntStateOf(0) }
     val travel = (width - with(LocalDensity.current) { TRACK.toPx() }).coerceAtLeast(1f)
     Box(
@@ -137,18 +142,19 @@ private fun SlideToStop(onStop: () -> Unit) {
             .onSizeChanged { width = it.width }
             .systemGestureExclusion() // 화면 가장자리에서 밀어도 뒤로 가기로 잡히지 않게
             .draggable(
-                rememberDraggableState { d -> scope.launch { x.snapTo((x.value + d).coerceIn(0f, travel)) } }, Orientation.Horizontal,
+                rememberDraggableState { d -> x = (x + d).coerceIn(0f, travel) }, Orientation.Horizontal,
+                onDragStarted = { back?.cancel() },
                 onDragStopped = {
-                    if (x.value >= travel * SLIDE_DONE) { haptic.performHapticFeedback(HapticFeedbackType.LongPress); x.animateTo(travel); stop() }
-                    else x.animateTo(0f)
+                    if (x >= travel * SLIDE_DONE) { x = travel; stop(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+                    else back = scope.launch { animate(x, 0f) { v, _ -> x = v } }
                 },
             )
             .clearAndSetSemantics { role = Role.Button; contentDescription = "알람 끄기"; onClick { stop(); true } },
         contentAlignment = Alignment.CenterStart,
     ) {
         Text("밀어서 끄기", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colors.urgent, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(start = TRACK, end = 24.dp).graphicsLayer { alpha = 1f - (x.value / travel).coerceIn(0f, 1f) })
-        Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.size(TRACK).padding(8.dp).clip(CircleShape).background(MaterialTheme.colors.urgent), contentAlignment = Alignment.Center) {
+            modifier = Modifier.fillMaxWidth().padding(start = TRACK, end = 24.dp).graphicsLayer { alpha = 1f - (x / travel).coerceIn(0f, 1f) })
+        Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.size(TRACK).padding(8.dp).clip(CircleShape).background(MaterialTheme.colors.urgent), contentAlignment = Alignment.Center) {
             // 뒤로 가기 화살표를 뒤집어 쓴다
             AppIcon(R.drawable.ic_back, null, tint = MaterialTheme.colors.onUrgent, modifier = Modifier.size(32.dp).graphicsLayer { scaleX = -1f })
         }

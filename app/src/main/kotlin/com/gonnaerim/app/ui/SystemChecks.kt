@@ -30,6 +30,8 @@ data class Reliability(
     val alarmMuted: Boolean = false,
     /** 잠긴 화면에 끄는 화면을 띄울 수 있는지. null = 이 Android 버전에서는 늘 된다 */
     val fullScreen: Boolean? = null,
+    /** 다른 앱을 쓰는 중에도 끄는 화면을 띄울 수 있는지 */
+    val overApps: Boolean = false,
 )
 
 object SystemChecks {
@@ -44,6 +46,7 @@ object SystemChecks {
             approximateOnly = context.hasLocationPermission() && !context.hasPreciseLocation(),
             alarmMuted = context.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) == 0,
             fullScreen = if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else null,
+            overApps = Settings.canDrawOverlays(context),
         )
     }
 
@@ -62,6 +65,12 @@ object SystemChecks {
         if (Build.VERSION.SDK_INT < 34) return
         runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { openNotificationSettings(context) }
+    }
+
+    /** "다른 앱 위에 표시"는 팝업으로 물을 수 없고 시스템 설정에서만 켠다. */
+    fun openOverAppsSettings(context: Context) {
+        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { context.openAppSettings() }
     }
 
     /** Play 정책상 직접 예외 요청(REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) 대신 목록 화면으로 안내한다. */
