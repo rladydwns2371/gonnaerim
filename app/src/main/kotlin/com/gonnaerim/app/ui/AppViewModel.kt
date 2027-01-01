@@ -49,7 +49,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
-data class Place(val name: String, val address: String, val point: GeoPoint, val isStop: Boolean = false)
+data class Place(val name: String, val address: String, val point: GeoPoint)
 
 data class SearchState(
     val query: String = "",
@@ -196,10 +196,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateEdit(change: (AlarmDraft) -> AlarmDraft) = _edit.update { it?.let(change) }
     fun closeEdit() { _edit.value = null; clearSearch() }
 
-    fun pickStation(slot: Slot, index: Int?, st: Station) = pick(slot, index, AlarmStop(AlarmPlace(st.name, st.point.lat, st.point.lon, st.id)))
-    fun pickPlace(slot: Slot, index: Int?, p: Place) = pick(slot, index, AlarmStop(AlarmPlace(p.name, p.point.lat, p.point.lon), byBus = p.isStop))
-
-    private fun pick(slot: Slot, index: Int?, s: AlarmStop) {
+    fun pick(slot: Slot, index: Int?, s: AlarmStop) {
         clearSearch()
         updateEdit { d ->
             when (slot) {
@@ -254,6 +251,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAlerts(a: AlertSettings) = viewModelScope.launch { g.prefs.updateAlerts(a) }
+    fun setSetupSeen() = viewModelScope.launch { g.prefs.setSetupSeen() }
     fun setDiagnostics(on: Boolean) = viewModelScope.launch { g.prefs.setDiagnostics(on) }
     fun clearRecents() = viewModelScope.launch { g.prefs.clearRoutes(); TripLog.clear(getApplication()) }
 
