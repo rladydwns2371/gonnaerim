@@ -24,16 +24,19 @@ app/src/main/kotlin/com/gonnaerim/app/
 │   ├── SubwayNetwork.kt  노선망, 검색(초성), 다익스트라 경로(환승 비용)
 │   ├── BusStops.kt       번들 정류장: 이름·번호 검색(길 양쪽 묶기), 화면 안/가까운 정류장
 │   ├── JourneyPlanner.kt 출발지·목적지 → 경로 후보(지하철·버스·섞어서)
-│   ├── TripSuggester.kt  저장한 길 중 지금 갈 만한 길 고르기
+│   ├── DailyAlarm.kt     매일 알림: 오늘 할 것, 울타리 칠 곳(FencePlan)
+│   ├── SetupStep.kt      준비 화면에서 켤 권한의 순서
+│   ├── TripSuggester.kt  (지금은 쓰지 않음, 정리 예정)
 │   ├── ProgressEngine.kt 위치/시간 → 진행률·남은 역·ETA·신뢰도, 상태 직렬화
 │   ├── AlertPolicy.kt    미리/내릴 때 알림 시점, 중복 방지, 되돌리기, 지나침 감지
 │   └── metrics/          분석 이벤트(AppEvent)·허용 목록(EventPrivacy)·광고 배치(AdPolicy)
 ├── metrics/         Telemetry: 이벤트 단일 입구(현재 기기 밖 전송 없음)
+├── alarm/           DailyAlarms: 울타리·자정 다시 준비, AlarmReceiver
 ├── data/            DataStore(PrefsStore), ActiveTripStore(AtomicFile)
 ├── location/        LocationTracker(Fused/플랫폼, 적응형 간격)
 ├── service/         TripService(FGS), TripActionReceiver(알림 버튼), TripStatusHolder(StateFlow)
 ├── notify/          채널, 진행 알림(ProgressStyle/Live Update), 알림 문구, AlertPlayer(알람음·진동·TTS)
-└── ui/              AppViewModel, AppRoot(화면 전환·권한), StopMap(정류장 지도), screens/, theme/
+└── ui/              AppViewModel, AppRoot(화면 전환·권한), StopMap(역·정류장·장소 지도), screens/, theme/
 ```
 
 ## 핵심 흐름
