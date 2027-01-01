@@ -195,7 +195,7 @@
       say('신청했어요. 테스트가 열리면 적어 주신 주소로 초대할게요.');
     } catch {
       say('보내지 못했어요. 잠시 뒤 다시 누르거나 ');
-      msg.insertAdjacentHTML('beforeend', '<a href="mailto:ddjun1205@gmail.com">메일로 신청</a>해 주세요.');
+      msg.insertAdjacentHTML('beforeend', '<a href="mailto:gimyongjun796@gmail.com">메일로 신청</a>해 주세요.');
     }
     send.disabled = false;
   });
