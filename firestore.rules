@@ -1,0 +1,14 @@
+rules_version = '2';
+// 홈페이지 "먼저 써 보기" 신청만 받는다. 누구나 넣을 수는 있지만, 읽기·고치기·지우기는 Firebase 콘솔에서 주인만 한다.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /testers/{id} {
+      allow create: if request.resource.data.keys().hasAll(['email', 'at'])
+        && request.resource.data.keys().hasOnly(['email', 'at'])
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254
+        && request.resource.data.email.matches('[^@\\s]+@[^@\\s]+[.][^@\\s]+')
+        && request.resource.data.at == request.time;
+    }
+  }
+}

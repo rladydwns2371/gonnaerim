@@ -120,6 +120,10 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
 
             SectionLabel("개인정보와 데이터")
             LinkRow("개인정보 처리방침") { showPrivacy = !showPrivacy }
+            if (showPrivacy) {
+                Tip(PRIVACY_SUMMARY)
+                LinkRow("웹에서 전체 보기") { openSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.PRIVACY_URL))) }
+            }
             HorizontalDivider(color = MaterialTheme.colors.border)
             LinkRow("예전 길과 정확도 기록 지우기") { confirmClear = true }
             HorizontalDivider(color = MaterialTheme.colors.border)
@@ -128,16 +132,18 @@ fun SettingsScreen(vm: AppViewModel, settings: UserSettings, auto: Boolean, onFi
                 HorizontalDivider(color = MaterialTheme.colors.border)
                 LinkRow("기록 공유하기") { shareLog(context) }
             }
-            if (showPrivacy) { Spacer(Modifier.height(8.dp)); Tip(PRIVACY_SUMMARY) }
-            if (AppLinks.FEEDBACK_EMAIL.isNotEmpty() || AppLinks.IOS_WAITLIST_URL.isNotEmpty()) {
-                SectionLabel("의견과 소식")
-                if (AppLinks.FEEDBACK_EMAIL.isNotEmpty()) LinkRow("의견 보내기") {
+            SectionLabel("의견과 소식")
+            if (AppLinks.FEEDBACK_EMAIL.isNotEmpty()) {
+                LinkRow("의견 보내기") {
                     Telemetry.log(AppEvent.FeedbackOpen)
                     openSafely(context, feedbackIntent())
                 }
-                if (AppLinks.FEEDBACK_EMAIL.isNotEmpty() && AppLinks.IOS_WAITLIST_URL.isNotEmpty())
-                    HorizontalDivider(color = MaterialTheme.colors.border)
-                if (AppLinks.IOS_WAITLIST_URL.isNotEmpty()) LinkRow("아이폰 버전 소식 받기") {
+                HorizontalDivider(color = MaterialTheme.colors.border)
+            }
+            LinkRow("곧내림 홈페이지") { openSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.HOMEPAGE_URL))) }
+            if (AppLinks.IOS_WAITLIST_URL.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colors.border)
+                LinkRow("아이폰 버전 소식 받기") {
                     Telemetry.log(AppEvent.IosInterestOpen)
                     openSafely(context, Intent(Intent.ACTION_VIEW, Uri.parse(AppLinks.IOS_WAITLIST_URL)))
                 }

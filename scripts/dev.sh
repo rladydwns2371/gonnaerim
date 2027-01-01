@@ -37,8 +37,10 @@ case "${1:-help}" in
   release-smoke) # R8 결과 확인용: 릴리스 APK를 로컬 디버그 키로 서명해 설치(업로드용 아님)
            gradle :app:assembleRelease
            BT=$(ls -d "$SDK"/build-tools/* | tail -1)
+           APK="$PROJ_WIN/app/build/outputs/apk/release/app-release-unsigned.apk" # 업로드 키를 만든 뒤에는 이름이 app-release.apk
+           [ -f "$PROJ_WIN/keystore.properties" ] && APK="$PROJ_WIN/app/build/outputs/apk/release/app-release.apk"
            "$BT/apksigner.bat" sign --ks "$USERPROFILE/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android \
-             --out "$PROJ_WIN/app/build/release-smoke.apk" "$PROJ_WIN/app/build/outputs/apk/release/app-release-unsigned.apk"
+             --out "$PROJ_WIN/app/build/release-smoke.apk" "$APK"
            "$ADB" install -r "$PROJ_WIN/app/build/release-smoke.apk" ;;
   install) gradle :app:assembleDebug # 빌드 없이 설치하면 옛 앱을 시험하게 된다(F-038)
            "$ADB" install -r "$PROJ_WIN/app/build/outputs/apk/debug/app-debug.apk" ;;
