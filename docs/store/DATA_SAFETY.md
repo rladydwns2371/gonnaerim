@@ -1,6 +1,6 @@
 # Play Console 신고 답변 (데이터 보안 · 권한)
 
-마지막 갱신: 2026-12-31 (0.6.1 기준). 근거: [데이터 보안 양식 안내](https://support.google.com/googleplay/android-developer/answer/10787469?hl=ko), [백그라운드 위치](https://support.google.com/googleplay/android-developer/answer/9799150?hl=ko), [포그라운드 서비스·전체 화면](https://support.google.com/googleplay/android-developer/answer/13392821?hl=ko). 양식의 문구가 다르면 제출 전에 다시 판단한다.
+마지막 갱신: 2027-01-01 (0.7.1, 제출한 답변). 근거: [데이터 보안 양식 안내](https://support.google.com/googleplay/android-developer/answer/10787469?hl=ko), [백그라운드 위치](https://support.google.com/googleplay/android-developer/answer/9799150?hl=ko), [포그라운드 서비스·전체 화면](https://support.google.com/googleplay/android-developer/answer/13392821?hl=ko). 양식의 문구가 다르면 제출 전에 다시 판단한다.
 
 ## 1. 데이터 보안
 구글은 **앱에서 기기 밖으로 보내는 것**을 "수집"으로 본다. 개발자 서버가 없어도 해당한다. 기기 안에서만 처리하는 것은 신고하지 않는다.

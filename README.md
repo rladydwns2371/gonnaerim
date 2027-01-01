@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | ![](docs/screenshots/50_home.png) | ![](docs/screenshots/51_edit.png) | ![](docs/screenshots/52_trip.png) | ![](docs/screenshots/53_shade.png) | ![](docs/screenshots/54_ring.png) |
 
-> **지금 상태(0.6.1)**: Play 출시 전이며 실사용 테스트 중입니다. 스크린샷은 에뮬레이터 + 가짜 GPS이고, 저절로 켜기와 잠금 화면 알람은 아직 실제 폰에서 검증하지 못했습니다. 실사용에서 나온 문제와 고친 과정은 [FEEDBACK](docs/FEEDBACK.md)과 [FIELD_FEEDBACK_1](docs/FIELD_FEEDBACK_1.md)에 있습니다.
+> **지금 상태(0.7.1)**: Play 비공개 테스트 심사 중이며 실사용 테스트 중입니다. 스크린샷은 에뮬레이터 + 가짜 GPS이고, 저절로 켜기와 잠금 화면 알람은 아직 실제 폰에서 검증하지 못했습니다. 실사용에서 나온 문제와 고친 과정은 [FEEDBACK](docs/FEEDBACK.md)과 [FIELD_FEEDBACK_1](docs/FIELD_FEEDBACK_1.md)에 있습니다.
 
 ## 무엇을 하나요
 - **매일 알림** — 알람 시계처럼 갈아타는 곳·도착지·요일만 정하면, 출발할 때 저절로 켜지고 하루 한 번 울림(자정에 다시 준비). 곳마다 지하철·버스를 고르고, 더 울리려면 복제. 시각은 정하지 않음.
