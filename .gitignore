@@ -21,3 +21,5 @@ keystore.properties
 dist/
 app/google-services.json
 .kotlin/
+/secret/
+.firebase/
