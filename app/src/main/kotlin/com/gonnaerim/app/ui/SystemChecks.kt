@@ -10,6 +10,9 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import com.gonnaerim.app.alarm.hasBackgroundLocation
+import com.gonnaerim.app.domain.SetupState
+import com.gonnaerim.app.domain.SetupStep
 import com.gonnaerim.app.location.hasLocationPermission
 import com.gonnaerim.app.location.hasPreciseLocation
 import com.gonnaerim.app.notify.AlertPlayer
@@ -35,6 +38,22 @@ data class Reliability(
 )
 
 object SystemChecks {
+    /** 준비 화면에서 켤 것들. 위치는 정확한 위치까지 켜야 끝난 것으로 본다. */
+    fun setup(context: Context): SetupState {
+        val c = read(context)
+        val always = Build.VERSION.SDK_INT >= 29 // 그 전에는 위치 허용이 곧 항상 허용
+        return SetupState(
+            needed = SetupStep.entries.filter { (it != SetupStep.ALWAYS || always) && (it != SetupStep.LOCK_SCREEN || c.fullScreen != null) },
+            done = buildSet {
+                if (c.location && !c.approximateOnly) add(SetupStep.LOCATION)
+                if (context.hasBackgroundLocation()) add(SetupStep.ALWAYS)
+                if (c.notifications) add(SetupStep.NOTIFICATIONS)
+                if (c.overApps) add(SetupStep.OVER_APPS)
+                if (c.fullScreen == true) add(SetupStep.LOCK_SCREEN)
+            },
+        )
+    }
+
     fun read(context: Context): Reliability {
         val nm = context.getSystemService(NotificationManager::class.java)
         val pm = context.getSystemService(PowerManager::class.java)

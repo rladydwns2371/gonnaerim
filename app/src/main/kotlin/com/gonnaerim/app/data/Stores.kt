@@ -32,6 +32,7 @@ class PrefsStore(private val context: Context) {
         val alarmSound = booleanPreferencesKey("alarm_sound")
         val speak = booleanPreferencesKey("speak")
         val diagnostics = booleanPreferencesKey("diagnostics")
+        val setupSeen = booleanPreferencesKey("setup_seen")
         val routes = stringPreferencesKey("routes")
         val alarms = stringPreferencesKey("daily_alarms")
         /** 갈 때·올 때가 한 알림에 있던 0.3.x 형식 */
@@ -55,6 +56,7 @@ class PrefsStore(private val context: Context) {
                 speak = p[K.speak] ?: d.speak,
             ),
             diagnostics = p[K.diagnostics] ?: false,
+            setupSeen = p[K.setupSeen] ?: false,
         )
     }
 
@@ -116,6 +118,7 @@ class PrefsStore(private val context: Context) {
         it[K.speak] = a.speak
     }
 
+    suspend fun setSetupSeen() = context.dataStore.edit { it[K.setupSeen] = true }
     suspend fun setDiagnostics(on: Boolean) = context.dataStore.edit { it[K.diagnostics] = on }
 
     /** 이용한 길을 기록한다. 이미 있으면 이름·고정은 그대로 두고 이용 시각만 더한다. */

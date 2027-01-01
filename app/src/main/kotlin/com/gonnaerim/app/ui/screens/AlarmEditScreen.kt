@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,14 +66,20 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
     fun pick(slot: Slot, i: Int? = null) { index = i; picking = slot }
 
     picking?.let { slot ->
-        SearchScreen(
+        key(slot) { PickScreen(
             vm, when (slot) { Slot.ORIGIN -> "어디서 출발하세요?"; Slot.VIA -> "어디서 갈아타세요?"; Slot.DEST -> "어디로 가세요?" },
+            action = when (slot) { Slot.ORIGIN -> "여기서 출발"; Slot.VIA -> ALSO_HERE; Slot.DEST -> "여기서 울림" },
+            current = when (slot) { Slot.ORIGIN -> d.origin?.let { AlarmStop(it) }; Slot.VIA -> index?.let(d.vias::getOrNull); Slot.DEST -> d.dest },
+            fromHere = slot == Slot.ORIGIN,
             onBack = { picking = null; vm.clearSearch() },
-            onStation = { picking = null; vm.pickStation(slot, index, it) }, onPlace = { picking = null; vm.pickPlace(slot, index, it) },
-            mapAction = when (slot) { Slot.ORIGIN -> "여기서 출발"; Slot.VIA -> ALSO_HERE; Slot.DEST -> "여기서 울림" },
+            onPick = {
+                vm.pick(slot, index, it.stop())
+                // 출발지를 정했으면 이어서 도착지를 고른다
+                picking = if (slot == Slot.ORIGIN && d.dest == null) Slot.DEST else null
+            },
             // 도착지를 이미 정했으면, 바꾸지 않고 갈아타는 곳을 더할 수도 있다
-            onAlso = if (slot == Slot.DEST && d.dest != null) { p -> picking = null; vm.pickPlace(Slot.VIA, null, p) } else null,
-        )
+            onAlso = if (slot == Slot.DEST && d.dest != null) { p -> picking = null; vm.pick(Slot.VIA, null, p.stop()) } else null,
+        ) }
         return
     }
     BackHandler { vm.closeEdit() }
@@ -86,6 +93,7 @@ fun AlarmEditScreen(vm: AppViewModel, d: AlarmDraft, onSave: () -> Unit, onStart
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             SectionLabel("출발지")
             PlaceBox(d.origin?.name, "어디서든", R.drawable.ic_my_location, onPick = { pick(Slot.ORIGIN) }, onRemove = if (d.origin == null) null else { { vm.updateEdit { it.copy(origin = null) } } })
+            if (d.origin == null) Tip("비워 두면 어디서 출발하든 켜져요", Modifier.padding(top = 6.dp))
 
             d.vias.forEachIndexed { i, v ->
                 SectionLabel(if (d.vias.size == 1) "갈아타는 곳" else "갈아타는 곳 ${i + 1}")

@@ -105,4 +105,6 @@ data class UserSettings(
     val alerts: AlertSettings = AlertSettings(),
     /** 알림 시점·근거를 기기에 기록(제보용, 기본 꺼짐) */
     val diagnostics: Boolean = false,
+    /** 준비 화면(권한 켜기)을 이미 보여줬다 */
+    val setupSeen: Boolean = false,
 )

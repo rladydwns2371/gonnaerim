@@ -50,9 +50,11 @@ import com.gonnaerim.app.MapLinkActivity
 import com.gonnaerim.app.alarm.DailyAlarms
 import com.gonnaerim.app.alarm.canStartByItself
 import com.gonnaerim.app.alarm.hasBackgroundLocation
+import com.gonnaerim.app.domain.SetupStep
 import com.gonnaerim.app.domain.TripPlan
 import com.gonnaerim.app.domain.metrics.AppEvent
 import com.gonnaerim.app.domain.metrics.MapSource
+import com.gonnaerim.app.location.LOCATION_PERMISSIONS
 import com.gonnaerim.app.location.LocationSettings
 import com.gonnaerim.app.location.hasLocationPermission
 import com.gonnaerim.app.location.hasPreciseLocation
@@ -61,6 +63,7 @@ import com.gonnaerim.app.ui.screens.HomeScreen
 import com.gonnaerim.app.ui.screens.AlarmEditScreen
 import com.gonnaerim.app.ui.screens.RingScreen
 import com.gonnaerim.app.ui.screens.SettingsScreen
+import com.gonnaerim.app.ui.screens.SetupScreen
 import com.gonnaerim.app.ui.screens.TripScreen
 import kotlinx.coroutines.launch
 
@@ -72,10 +75,11 @@ fun Context.openAppSettings() = startActivity(
     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 )
 
-private val LOCATION_PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-
 /** 권한 팝업의 결과를 받아 이어서 할 일 */
 private enum class Ask { NONE, START, SETTINGS }
+
+/** 시스템이 더는 팝업을 띄우지 않으면 요청이 이보다 빨리 거절로 돌아온다. */
+private const val NO_POPUP_MS = 500L
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
@@ -96,7 +100,10 @@ fun AppRoot(vm: AppViewModel) {
     var explainAlways by rememberSaveable { mutableStateOf(false) }
     val fenceFailed by DailyAlarms.fenceFailed.collectAsStateWithLifecycle()
     val allowed = remember(permissionTick) { context.canStartByItself() }
-    val overApps = remember(permissionTick) { Settings.canDrawOverlays(context) }
+    val setup = remember(permissionTick) { SystemChecks.setup(context) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
+    // 이번에 이미 물어본 것. 거절하고 돌아오면 아래 버튼이 다음 것으로 넘어간다
+    var triedSteps by rememberSaveable { mutableStateOf(arrayListOf<SetupStep>()) }
     val auto = allowed && !fenceFailed
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { permissionTick++; vm.refreshHere() }
 
@@ -110,8 +117,10 @@ fun AppRoot(vm: AppViewModel) {
     fun ensureLocationOn() {
         LocationSettings.check(context, accuracy = DailyAlarms.fenceFailed.value) { sender -> if (sender == null) go() else locationSwitch.launch(IntentSenderRequest.Builder(sender).build()) }
     }
-    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    var notificationAskedAt by remember { mutableStateOf(0L) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionTick++
+        if (ask == Ask.SETTINGS) { ask = Ask.NONE; if (!granted && System.currentTimeMillis() - notificationAskedAt < NO_POPUP_MS) SystemChecks.openNotificationSettings(context) }
         // 거부해도 출발한다: 소리·진동은 그대로 난다
         if (ask == Ask.START) { ask = Ask.NONE; ensureLocationOn() }
     }
@@ -142,14 +151,35 @@ fun AppRoot(vm: AppViewModel) {
     val alwaysLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permissionTick++
         // 시스템이 더는 물어보지 않으면 바로 돌아온다 → 앱 설정에서 바꾸게 한다
-        if (!granted && System.currentTimeMillis() - alwaysAskedAt < 500) context.openAppSettings()
+        if (!granted && System.currentTimeMillis() - alwaysAskedAt < NO_POPUP_MS) context.openAppSettings()
     }
     /** 알림을 켠 뒤: 위치·알림 권한을 받고 시스템에 건다. */
-    fun activate() = requestStart {
+    fun activate(explain: Boolean = true) = requestStart {
         permissionTick++
         vm.syncAlarms(now = true)
-        if (!context.hasBackgroundLocation()) explainAlways = true
+        if (explain && !context.hasBackgroundLocation()) explainAlways = true
         false
+    }
+    fun openSetup() { triedSteps = arrayListOf(); showSetup = true }
+    /** 준비 화면의 한 단계. 팝업으로 물을 수 있으면 팝업, 아니면 그 설정 화면을 바로 연다. */
+    fun doStep(step: SetupStep) {
+        triedSteps = ArrayList(triedSteps + step)
+        when (step) {
+            SetupStep.LOCATION -> askLocation(Ask.SETTINGS)
+            SetupStep.ALWAYS -> if (context.hasLocationPermission()) explainAlways = true else askLocation(Ask.SETTINGS)
+            SetupStep.NOTIFICATIONS ->
+                if (Build.VERSION.SDK_INT >= 33 && !context.hasNotificationPermission()) {
+                    ask = Ask.SETTINGS; notificationAskedAt = System.currentTimeMillis(); notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else SystemChecks.openNotificationSettings(context)
+            SetupStep.OVER_APPS -> SystemChecks.openOverAppsSettings(context)
+            SetupStep.LOCK_SCREEN -> SystemChecks.openFullScreenSettings(context)
+        }
+    }
+    fun finishSetup() {
+        showSetup = false
+        vm.setSetupSeen()
+        // 방금 거절한 것을 다시 묻지 않는다. 위치가 있으면 휴대폰의 위치 기능만 확인하고 건다
+        if (context.hasPreciseLocation() && context.hasNotificationPermission()) activate(explain = false) else scope.launch { vm.syncAlarms(now = true) }
     }
     // 권한이 바뀌었거나 앱을 처음 열었을 때 다시 건다
     LaunchedEffect(allowed) { vm.syncAlarms() }
@@ -160,6 +190,7 @@ fun AppRoot(vm: AppViewModel) {
             val target = when {
                 showSettings -> "settings"
                 trip != null -> "trip"
+                showSetup -> "setup"
                 edit != null -> "edit"
                 else -> "home"
             }
@@ -168,7 +199,7 @@ fun AppRoot(vm: AppViewModel) {
             val darkIcons = when {
                 ringing != null -> false
                 target == "trip" -> near
-                target == "home" -> false
+                target == "home" || target == "setup" -> false
                 else -> !isSystemInDarkTheme()
             }
             DisposableEffect(activity, darkIcons, ringing == null) {
@@ -193,16 +224,22 @@ fun AppRoot(vm: AppViewModel) {
                             onAskLocation = { if (context.hasPreciseLocation()) context.openAppSettings() else askLocation(Ask.SETTINGS) },
                             onAskNotifications = { SystemChecks.openNotificationSettings(context) })
                     }
+                    "setup" -> {
+                        BackHandler { finishSetup() }
+                        SetupScreen(setup, setup.next(triedSteps.toSet()), onStep = ::doStep, onPreview = { SystemChecks.startTestAlert(context, s.alerts.alarmSound) }, onDone = ::finishSetup)
+                    }
                     "edit" -> edit?.let { d ->
-                        AlarmEditScreen(vm, d, onSave = { scope.launch { if (vm.saveEdit() != null) activate() } },
+                        AlarmEditScreen(vm, d, onSave = {
+                            scope.launch { if (vm.saveEdit() != null) { if (!s.setupSeen && setup.missing.isNotEmpty()) openSetup() else activate() } }
+                        },
                             onStartNow = {
                                 val id = d.id
                                 if (id != null) requestStart { val why = vm.startNow(id); why?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }; why == null }
                             })
                     }
-                    else -> HomeScreen(vm, auto, accuracyOff = allowed && fenceFailed, overApps = overApps, onOpenSettings = { showSettings = true },
-                        onFixAuto = { if (!context.hasPreciseLocation() || allowed) activate() else explainAlways = true },
-                        onFixOverApps = { SystemChecks.openOverAppsSettings(context) },
+                    else -> HomeScreen(vm, auto, accuracyOff = allowed && fenceFailed, missing = setup.missing, onOpenSettings = { showSettings = true },
+                        onFixAuto = { activate() },
+                        onOpenSetup = ::openSetup,
                         onToggle = { a, on -> scope.launch { vm.setEnabled(a, on); if (on) activate() } })
                 }
             }
