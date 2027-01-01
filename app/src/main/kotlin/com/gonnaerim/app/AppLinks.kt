@@ -6,7 +6,7 @@ package com.gonnaerim.app
  */
 object AppLinks {
     /** 의견 보내기 메일 주소(Play 개발자 연락처와 같은 주소 권장). */
-    const val FEEDBACK_EMAIL = "ddjun1205@gmail.com"
+    const val FEEDBACK_EMAIL = "gimyongjun796@gmail.com"
     const val HOMEPAGE_URL = "https://gonnaerim.web.app"
     /** 공개된 개인정보처리방침(site/privacy.html). Play Console에 내는 주소와 같아야 한다. */
     const val PRIVACY_URL = "$HOMEPAGE_URL/privacy.html"

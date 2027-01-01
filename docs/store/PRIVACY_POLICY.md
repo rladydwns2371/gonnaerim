@@ -1,6 +1,6 @@
 # 곧내림 개인정보처리방침
 
-최종 수정: 2027년 1월 1일 · 문의: ddjun1205@gmail.com
+최종 수정: 2027년 1월 1일 · 문의: gimyongjun796@gmail.com
 
 Android 앱 "곧내림"과 홈페이지(gonnaerim.web.app)가 위치와 그 밖의 정보를 어떻게 다루는지 설명합니다.
 
