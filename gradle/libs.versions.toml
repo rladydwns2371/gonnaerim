@@ -14,6 +14,13 @@ kotlin = "2.5.0"
 kotlinxSerialization = "1.13.0"
 maplibre = "13.8.1"
 playServicesLocation = "21.4.0"
+# 빌드 도구(AGP·lint)가 끌어오는 라이브러리의 보안 수정판. 앱에는 들어가지 않는다(D-055)
+fixBouncycastle = "1.85"
+fixCommonsLang3 = "3.18.0"
+fixGuava = "33.7.2-jre"
+fixHttpclient = "4.5.14"
+fixJdom2 = "2.0.6.1"
+fixJose4j = "0.9.6"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -39,6 +46,14 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 maplibre-android = { module = "org.maplibre.gl:android-sdk-vulkan", version.ref = "maplibre" }
 play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
+fix-bcpkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "fixBouncycastle" }
+fix-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "fixBouncycastle" }
+fix-bcutil = { module = "org.bouncycastle:bcutil-jdk18on", version.ref = "fixBouncycastle" }
+fix-commons-lang3 = { module = "org.apache.commons:commons-lang3", version.ref = "fixCommonsLang3" }
+fix-guava = { module = "com.google.guava:guava", version.ref = "fixGuava" }
+fix-httpclient = { module = "org.apache.httpcomponents:httpclient", version.ref = "fixHttpclient" }
+fix-jdom2 = { module = "org.jdom:jdom2", version.ref = "fixJdom2" }
+fix-jose4j = { module = "org.bitbucket.b_c:jose4j", version.ref = "fixJose4j" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

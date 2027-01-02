@@ -100,4 +100,12 @@ dependencies {
   androidTestImplementation(libs.androidx.test.core)
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
+
+  // lint 도구도 따로 끌어온다(build.gradle.kts와 같은 이유, D-055)
+  constraints {
+    listOf(
+      libs.fix.bcpkix, libs.fix.bcprov, libs.fix.bcutil,
+      libs.fix.commons.lang3, libs.fix.guava, libs.fix.httpclient,
+    ).forEach { add("androidLintTool", it) }
+  }
 }

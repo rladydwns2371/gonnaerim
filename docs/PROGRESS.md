@@ -28,6 +28,7 @@
 6. 정식 출시 뒤: `site/index.html`의 `class="soon"`을 지우고 배포, 30일 안에 Firestore `testers` 삭제(방침의 약속)
 
 **나중에**
+- AGP를 올릴 때 보안 제약(`libs.versions.toml`의 `fix…`, D-055)이 아직 필요한지 확인하고, 필요 없으면 지운다
 - 안 쓰는 코드 정리: `TripSuggester`(앱에서 호출하지 않고 테스트에만 남음). `PrefsStore`의 저장한 길 함수는 쓰는 곳을 확인하고 지운다
 - 실사용 결과로 추정 속도(D-022)와 알림 거리(D-023) 보정
 - OSS 라이선스 화면(F#31)
